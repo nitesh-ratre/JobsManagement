@@ -1,0 +1,429 @@
+import { Router } from 'express';
+import pool from '../db/pool.js';
+
+const router = Router();
+
+/**
+ * GET /api/jobs/stats
+ * Get dashboard statistics (counts by status, city, company type, priority, and recently applied jobs)
+ * NOTE: Defined before /:id route so 'stats' is not matched as an ID.
+ */
+router.get('/stats', async (req, res, next) => {
+  try {
+    // 1. Total jobs count
+    const totalRes = await pool.query('SELECT COUNT(*)::int as total FROM jobs');
+    const totalJobs = totalRes.rows[0]?.total || 0;
+
+    // 2. Count by status
+    const statusRes = await pool.query(`
+      SELECT application_status, COUNT(*)::int as count
+      FROM jobs
+      GROUP BY application_status
+    `);
+    const countByStatus = {
+      'To Apply': 0,
+      'Applied': 0,
+      'In Progress': 0,
+      'Rejected': 0,
+      'Offer': 0,
+      'Withdrawn': 0
+    };
+    statusRes.rows.forEach(r => {
+      if (r.application_status) {
+        countByStatus[r.application_status] = r.count;
+      }
+    });
+
+    // 3. Count by company type
+    const typeRes = await pool.query(`
+      SELECT company_type, COUNT(*)::int as count
+      FROM jobs
+      WHERE company_type IS NOT NULL
+      GROUP BY company_type
+    `);
+    const countByCompanyType = {};
+    typeRes.rows.forEach(r => {
+      countByCompanyType[r.company_type] = r.count;
+    });
+
+    // 4. Count by priority
+    const priorityRes = await pool.query(`
+      SELECT priority, COUNT(*)::int as count
+      FROM jobs
+      WHERE priority IS NOT NULL
+      GROUP BY priority
+    `);
+    const countByPriority = {
+      'Low': 0,
+      'Medium': 0,
+      'High': 0
+    };
+    priorityRes.rows.forEach(r => {
+      if (r.priority) {
+        countByPriority[r.priority] = r.count;
+      }
+    });
+
+    // 5. Count by city (split multi-city entries like "Bengaluru, Hyderabad, Pune")
+    const cityRes = await pool.query(`
+      SELECT city
+      FROM jobs
+      WHERE city IS NOT NULL AND city != ''
+    `);
+    const countByCity = {};
+    cityRes.rows.forEach(r => {
+      const cities = r.city.split(',').map(c => c.trim()).filter(Boolean);
+      cities.forEach(city => {
+        countByCity[city] = (countByCity[city] || 0) + 1;
+      });
+    });
+
+    // 6. Recently applied jobs (last 5 applied jobs)
+    const recentRes = await pool.query(`
+      SELECT *
+      FROM jobs
+      WHERE date_applied IS NOT NULL 
+         OR application_status IN ('Applied', 'In Progress', 'Offer')
+      ORDER BY 
+        CASE WHEN date_applied IS NOT NULL THEN 0 ELSE 1 END,
+        date_applied DESC NULLS LAST,
+        updated_at DESC
+      LIMIT 5
+    `);
+    const recentlyApplied = recentRes.rows;
+
+    res.json({
+      totalJobs,
+      countByStatus,
+      countByCity,
+      countByCompanyType,
+      countByPriority,
+      recentlyApplied
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/jobs
+ * List all jobs with optional query filters (?status=, ?city=, ?company_type=, ?priority=, ?search=)
+ */
+router.get('/', async (req, res, next) => {
+  try {
+    const { status, city, company_type, priority, search, sortBy, order } = req.query;
+
+    let queryStr = 'SELECT * FROM jobs WHERE 1=1';
+    const params = [];
+
+    if (status) {
+      params.push(status);
+      queryStr += ` AND application_status = $${params.length}`;
+    }
+
+    if (city) {
+      params.push(`%${city}%`);
+      queryStr += ` AND city ILIKE $${params.length}`;
+    }
+
+    if (company_type) {
+      params.push(company_type);
+      queryStr += ` AND company_type = $${params.length}`;
+    }
+
+    if (priority) {
+      params.push(priority);
+      queryStr += ` AND priority = $${params.length}`;
+    }
+
+    if (search) {
+      params.push(`%${search}%`);
+      const p = `$${params.length}`;
+      queryStr += ` AND (
+        company ILIKE ${p} OR
+        role_title ILIKE ${p} OR
+        city ILIKE ${p} OR
+        notes ILIKE ${p} OR
+        source_referral ILIKE ${p} OR
+        recruiter_contact ILIKE ${p}
+      )`;
+    }
+
+    // Supported sort columns
+    const allowedSortFields = [
+      'id', 'company', 'city', 'company_type', 'role_title',
+      'application_status', 'priority', 'date_applied', 'created_at', 'updated_at'
+    ];
+    let sortColumn = 'id';
+    let sortDirection = 'ASC';
+
+    if (sortBy && allowedSortFields.includes(sortBy.toLowerCase())) {
+      sortColumn = sortBy.toLowerCase();
+    }
+    if (order && (order.toUpperCase() === 'DESC' || order.toUpperCase() === 'ASC')) {
+      sortDirection = order.toUpperCase();
+    }
+
+    queryStr += ` ORDER BY ${sortColumn} ${sortDirection}`;
+
+    const result = await pool.query(queryStr, params);
+    res.json(result.rows);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/jobs/:id
+ * Get single job by ID
+ */
+router.get('/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const result = await pool.query('SELECT * FROM jobs WHERE id = $1', [id]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/jobs
+ * Create a new job
+ */
+router.post('/', async (req, res, next) => {
+  try {
+    const {
+      company,
+      city = null,
+      company_type = null,
+      role_title = null,
+      job_posting_url = null,
+      source_referral = null,
+      application_status = 'To Apply',
+      priority = 'Medium',
+      date_applied = null,
+      last_followup = null,
+      next_followup = null,
+      recruiter_contact = null,
+      current_stage = 'Not Started',
+      interview_date = null,
+      interview_time = null,
+      interview_round = null,
+      outcome = null,
+      reapply_eligible_date = null,
+      notes = null
+    } = req.body;
+
+    if (!company || typeof company !== 'string' || company.trim() === '') {
+      return res.status(400).json({ error: 'Company name is required' });
+    }
+
+    const insertQuery = `
+      INSERT INTO jobs (
+        company,
+        city,
+        company_type,
+        role_title,
+        job_posting_url,
+        source_referral,
+        application_status,
+        priority,
+        date_applied,
+        last_followup,
+        next_followup,
+        recruiter_contact,
+        current_stage,
+        interview_date,
+        interview_time,
+        interview_round,
+        outcome,
+        reapply_eligible_date,
+        notes
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      RETURNING *
+    `;
+
+    const values = [
+      company.trim(),
+      city,
+      company_type,
+      role_title,
+      job_posting_url,
+      source_referral,
+      application_status || 'To Apply',
+      priority || 'Medium',
+      date_applied,
+      last_followup,
+      next_followup,
+      recruiter_contact,
+      current_stage || 'Not Started',
+      interview_date,
+      interview_time,
+      interview_round,
+      outcome,
+      reapply_eligible_date,
+      notes
+    ];
+
+    const result = await pool.query(insertQuery, values);
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PUT /api/jobs/:id
+ * Update an existing job
+ */
+router.put('/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    // Check existence
+    const checkRes = await pool.query('SELECT * FROM jobs WHERE id = $1', [id]);
+    if (checkRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+
+    const existing = checkRes.rows[0];
+    const {
+      company = existing.company,
+      city = existing.city,
+      company_type = existing.company_type,
+      role_title = existing.role_title,
+      job_posting_url = existing.job_posting_url,
+      source_referral = existing.source_referral,
+      application_status = existing.application_status,
+      priority = existing.priority,
+      date_applied = existing.date_applied,
+      last_followup = existing.last_followup,
+      next_followup = existing.next_followup,
+      recruiter_contact = existing.recruiter_contact,
+      current_stage = existing.current_stage,
+      interview_date = existing.interview_date,
+      interview_time = existing.interview_time,
+      interview_round = existing.interview_round,
+      outcome = existing.outcome,
+      reapply_eligible_date = existing.reapply_eligible_date,
+      notes = existing.notes
+    } = req.body;
+
+    if (!company || typeof company !== 'string' || company.trim() === '') {
+      return res.status(400).json({ error: 'Company name is required' });
+    }
+
+    const updateQuery = `
+      UPDATE jobs SET
+        company = $1,
+        city = $2,
+        company_type = $3,
+        role_title = $4,
+        job_posting_url = $5,
+        source_referral = $6,
+        application_status = $7,
+        priority = $8,
+        date_applied = $9,
+        last_followup = $10,
+        next_followup = $11,
+        recruiter_contact = $12,
+        current_stage = $13,
+        interview_date = $14,
+        interview_time = $15,
+        interview_round = $16,
+        outcome = $17,
+        reapply_eligible_date = $18,
+        notes = $19,
+        updated_at = NOW()
+      WHERE id = $20
+      RETURNING *
+    `;
+
+    const values = [
+      company.trim(),
+      city,
+      company_type,
+      role_title,
+      job_posting_url,
+      source_referral,
+      application_status,
+      priority,
+      date_applied,
+      last_followup,
+      next_followup,
+      recruiter_contact,
+      current_stage,
+      interview_date,
+      interview_time,
+      interview_round,
+      outcome,
+      reapply_eligible_date,
+      notes,
+      id
+    ];
+
+    const result = await pool.query(updateQuery, values);
+    res.json(result.rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * PATCH /api/jobs/:id/status
+ * Update just the application status (for kanban drag-and-drop)
+ */
+router.patch('/:id/status', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { status, application_status } = req.body;
+    const newStatus = status || application_status;
+
+    if (!newStatus || typeof newStatus !== 'string') {
+      return res.status(400).json({ error: 'Status is required' });
+    }
+
+    const result = await pool.query(
+      `UPDATE jobs 
+       SET application_status = $1, updated_at = NOW() 
+       WHERE id = $2 
+       RETURNING *`,
+      [newStatus.trim(), id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * DELETE /api/jobs/:id
+ * Delete job by ID
+ */
+router.delete('/:id', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const result = await pool.query('DELETE FROM jobs WHERE id = $1 RETURNING id', [id]);
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+
+    res.json({ message: 'Job deleted successfully', id: Number(id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;
