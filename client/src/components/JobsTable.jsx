@@ -11,6 +11,8 @@ import {
   Tooltip,
   message,
   Select,
+  Tabs,
+  Badge,
 } from 'antd';
 import {
   PlusOutlined,
@@ -28,6 +30,7 @@ import {
   deleteJob,
   STATUS_LIST,
   STATUS_COLORS,
+  STATUS_HEX_COLORS,
   PRIORITY_LIST,
   PRIORITY_COLORS,
   COMPANY_TYPES,
@@ -45,6 +48,7 @@ const JobsTable = () => {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [cityFilter, setCityFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingJob, setEditingJob] = useState(null);
 
@@ -92,6 +96,73 @@ const JobsTable = () => {
     fetchJobsData();
   };
 
+  // Count applications by status for tabs
+  const statusCounts = useMemo(() => {
+    const counts = { ALL: jobs.length };
+    STATUS_LIST.forEach((s) => {
+      counts[s] = 0;
+    });
+    jobs.forEach((j) => {
+      const s = j.status || 'To Apply';
+      counts[s] = (counts[s] || 0) + 1;
+    });
+    return counts;
+  }, [jobs]);
+
+  // Tab items for each status
+  const tabItems = useMemo(() => [
+    {
+      key: 'ALL',
+      label: (
+        <Space size={6} style={{ cursor: 'pointer', padding: '0 4px' }}>
+          <span>All Statuses</span>
+          <Badge
+            count={statusCounts['ALL'] || 0}
+            overflowCount={999}
+            style={{
+              backgroundColor: statusFilter === 'ALL' ? '#1677ff' : '#f0f0f0',
+              color: statusFilter === 'ALL' ? '#ffffff' : '#595959',
+              boxShadow: 'none',
+              fontWeight: 600,
+            }}
+          />
+        </Space>
+      ),
+    },
+    ...STATUS_LIST.map((status) => {
+      const count = statusCounts[status] || 0;
+      const color = STATUS_HEX_COLORS[status] || '#1677ff';
+      const isActive = statusFilter === status;
+      return {
+        key: status,
+        label: (
+          <Space size={6} style={{ cursor: 'pointer', padding: '0 4px' }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                backgroundColor: color,
+                display: 'inline-block',
+              }}
+            />
+            <span>{status}</span>
+            <Badge
+              count={count}
+              overflowCount={999}
+              style={{
+                backgroundColor: isActive ? color : '#f0f0f0',
+                color: isActive ? '#ffffff' : '#595959',
+                boxShadow: 'none',
+                fontWeight: 600,
+              }}
+            />
+          </Space>
+        ),
+      };
+    }),
+  ], [statusCounts, statusFilter]);
+
   // Extract unique cities from jobs for dynamic filter options
   const uniqueCities = useMemo(() => {
     const set = new Set();
@@ -112,9 +183,9 @@ const JobsTable = () => {
     return Array.from(set).sort();
   }, [jobs]);
 
-  // Client-side filtering for search & toolbar dropdowns
+  // Client-side filtering and sorting: latest created on top
   const filteredJobs = useMemo(() => {
-    return jobs.filter((job) => {
+    const matched = jobs.filter((job) => {
       const query = searchText.trim().toLowerCase();
 
       // Search matching
@@ -127,7 +198,7 @@ const JobsTable = () => {
         (job.current_stage && job.current_stage.toLowerCase().includes(query)) ||
         (job.notes && job.notes.toLowerCase().includes(query));
 
-      // Status matching
+      // Status matching (via Tab or filter)
       const matchesStatus =
         statusFilter === 'ALL' ||
         (job.status && job.status.toLowerCase() === statusFilter.toLowerCase());
@@ -142,9 +213,23 @@ const JobsTable = () => {
         cityFilter === 'ALL' ||
         (job.city && job.city.toLowerCase() === cityFilter.toLowerCase());
 
-      return matchesSearch && matchesStatus && matchesPriority && matchesCity;
+      // Company type matching
+      const matchesType =
+        typeFilter === 'ALL' ||
+        (job.company_type && job.company_type.toLowerCase() === typeFilter.toLowerCase());
+
+      return matchesSearch && matchesStatus && matchesPriority && matchesCity && matchesType;
     });
-  }, [jobs, searchText, statusFilter, priorityFilter, cityFilter]);
+
+    // Sort latest created data on top (highest created_at timestamp, fallback to highest id)
+    return [...matched].sort((a, b) => {
+      if (a.created_at && b.created_at) {
+        const timeDiff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+        if (timeDiff !== 0) return timeDiff;
+      }
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
+  }, [jobs, searchText, statusFilter, priorityFilter, cityFilter, typeFilter]);
 
   // Export to CSV
   const handleExportCSV = () => {
@@ -219,6 +304,7 @@ const JobsTable = () => {
     setStatusFilter('ALL');
     setPriorityFilter('ALL');
     setCityFilter('ALL');
+    setTypeFilter('ALL');
   };
 
   // Ant Design Table Columns
@@ -352,6 +438,22 @@ const JobsTable = () => {
       render: (date) => (date ? date : <Text type="secondary">—</Text>),
     },
     {
+      title: 'Added On',
+      dataIndex: 'created_at',
+      key: 'created_at',
+      sorter: (a, b) =>
+        new Date(a.created_at || 0) - new Date(b.created_at || 0),
+      render: (date) => {
+        if (!date) return <Text type="secondary">—</Text>;
+        const d = new Date(date);
+        return (
+          <Tooltip title={d.toLocaleString()}>
+            <Text style={{ fontSize: 13 }}>{d.toLocaleDateString()}</Text>
+          </Tooltip>
+        );
+      },
+    },
+    {
       title: 'Link',
       key: 'job_url',
       render: (_, record) => {
@@ -446,6 +548,16 @@ const JobsTable = () => {
       </div>
 
       <Card bordered={false} className="chart-card">
+        {/* Tabwise Status Navigation */}
+        <Tabs
+          activeKey={statusFilter}
+          onChange={(key) => setStatusFilter(key)}
+          items={tabItems}
+          type="line"
+          size="middle"
+          style={{ marginBottom: 16 }}
+        />
+
         {/* Filter and Search Bar */}
         <div className="table-toolbar">
           <div className="table-toolbar-left">
@@ -457,19 +569,6 @@ const JobsTable = () => {
               style={{ width: 260 }}
               allowClear
             />
-
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              style={{ width: 140 }}
-            >
-              <Option value="ALL">All Statuses</Option>
-              {STATUS_LIST.map((s) => (
-                <Option key={s} value={s}>
-                  {s}
-                </Option>
-              ))}
-            </Select>
 
             <Select
               value={priorityFilter}
@@ -498,16 +597,30 @@ const JobsTable = () => {
               ))}
             </Select>
 
+            <Select
+              value={typeFilter}
+              onChange={setTypeFilter}
+              style={{ width: 140 }}
+            >
+              <Option value="ALL">All Types</Option>
+              {uniqueTypes.map((t) => (
+                <Option key={t} value={t}>
+                  {t}
+                </Option>
+              ))}
+            </Select>
+
             {(searchText ||
               statusFilter !== 'ALL' ||
               priorityFilter !== 'ALL' ||
-              cityFilter !== 'ALL') && (
+              cityFilter !== 'ALL' ||
+              typeFilter !== 'ALL') && (
               <Button
                 icon={<ClearOutlined />}
                 onClick={handleResetFilters}
                 type="dashed"
               >
-                Clear
+                Clear Filters
               </Button>
             )}
           </div>

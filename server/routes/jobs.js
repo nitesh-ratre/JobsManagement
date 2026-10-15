@@ -154,17 +154,18 @@ router.get('/', async (req, res, next) => {
       'id', 'company', 'city', 'company_type', 'role_title',
       'application_status', 'priority', 'date_applied', 'created_at', 'updated_at'
     ];
-    let sortColumn = 'id';
-    let sortDirection = 'ASC';
+    let sortColumn = 'created_at';
+    let sortDirection = 'DESC';
 
     if (sortBy && allowedSortFields.includes(sortBy.toLowerCase())) {
       sortColumn = sortBy.toLowerCase();
+      sortDirection = 'ASC';
     }
     if (order && (order.toUpperCase() === 'DESC' || order.toUpperCase() === 'ASC')) {
       sortDirection = order.toUpperCase();
     }
 
-    queryStr += ` ORDER BY ${sortColumn} ${sortDirection}`;
+    queryStr += ` ORDER BY ${sortColumn} ${sortDirection}, id DESC`;
 
     const result = await pool.query(queryStr, params);
     res.json(result.rows);
