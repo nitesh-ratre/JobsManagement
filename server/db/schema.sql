@@ -6,6 +6,7 @@ CREATE TABLE jobs (
   city VARCHAR(500),
   company_type VARCHAR(100),
   role_title VARCHAR(255),
+  career_page_url TEXT,
   job_posting_url TEXT,
   source_referral VARCHAR(255),
   application_status VARCHAR(50) DEFAULT 'To Apply',

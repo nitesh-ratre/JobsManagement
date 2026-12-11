@@ -10,9 +10,15 @@ const router = Router();
  */
 router.get('/stats', async (req, res, next) => {
   try {
-    // 1. Total jobs count
-    const totalRes = await pool.query('SELECT COUNT(*)::int as total FROM jobs');
+    // 1. Total jobs & unique companies count
+    const totalRes = await pool.query(`
+      SELECT
+        COUNT(*)::int AS total,
+        COUNT(DISTINCT LOWER(TRIM(company)))::int AS total_companies
+      FROM jobs
+    `);
     const totalJobs = totalRes.rows[0]?.total || 0;
+    const totalCompanies = totalRes.rows[0]?.total_companies || 0;
 
     // 2. Count by status
     const statusRes = await pool.query(`
@@ -94,6 +100,7 @@ router.get('/stats', async (req, res, next) => {
 
     res.json({
       totalJobs,
+      totalCompanies,
       countByStatus,
       countByCity,
       countByCompanyType,
@@ -204,6 +211,7 @@ router.post('/', async (req, res, next) => {
       city = null,
       company_type = null,
       role_title = null,
+      career_page_url = null,
       job_posting_url = null,
       source_referral = null,
       application_status = 'To Apply',
@@ -218,7 +226,8 @@ router.post('/', async (req, res, next) => {
       interview_round = null,
       outcome = null,
       reapply_eligible_date = null,
-      notes = null
+      notes = null,
+      sync_career_page = true
     } = req.body;
 
     if (!company || typeof company !== 'string' || company.trim() === '') {
@@ -231,6 +240,7 @@ router.post('/', async (req, res, next) => {
         city,
         company_type,
         role_title,
+        career_page_url,
         job_posting_url,
         source_referral,
         application_status,
@@ -246,7 +256,7 @@ router.post('/', async (req, res, next) => {
         outcome,
         reapply_eligible_date,
         notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
       RETURNING *
     `;
 
@@ -255,6 +265,7 @@ router.post('/', async (req, res, next) => {
       city,
       company_type,
       role_title,
+      career_page_url,
       job_posting_url,
       source_referral,
       application_status || 'To Apply',
@@ -273,7 +284,17 @@ router.post('/', async (req, res, next) => {
     ];
 
     const result = await pool.query(insertQuery, values);
-    res.status(201).json(result.rows[0]);
+    const created = result.rows[0];
+
+    if (sync_career_page && career_page_url) {
+      await pool.query(
+        `UPDATE jobs SET career_page_url = $1, updated_at = NOW()
+         WHERE LOWER(TRIM(company)) = LOWER(TRIM($2)) AND id != $3`,
+        [career_page_url, company.trim(), created.id]
+      );
+    }
+
+    res.status(201).json(created);
   } catch (err) {
     next(err);
   }
@@ -299,6 +320,7 @@ router.put('/:id', async (req, res, next) => {
       city = existing.city,
       company_type = existing.company_type,
       role_title = existing.role_title,
+      career_page_url = existing.career_page_url,
       job_posting_url = existing.job_posting_url,
       source_referral = existing.source_referral,
       application_status = existing.application_status,
@@ -313,7 +335,8 @@ router.put('/:id', async (req, res, next) => {
       interview_round = existing.interview_round,
       outcome = existing.outcome,
       reapply_eligible_date = existing.reapply_eligible_date,
-      notes = existing.notes
+      notes = existing.notes,
+      sync_career_page = true
     } = req.body;
 
     if (!company || typeof company !== 'string' || company.trim() === '') {
@@ -326,23 +349,24 @@ router.put('/:id', async (req, res, next) => {
         city = $2,
         company_type = $3,
         role_title = $4,
-        job_posting_url = $5,
-        source_referral = $6,
-        application_status = $7,
-        priority = $8,
-        date_applied = $9,
-        last_followup = $10,
-        next_followup = $11,
-        recruiter_contact = $12,
-        current_stage = $13,
-        interview_date = $14,
-        interview_time = $15,
-        interview_round = $16,
-        outcome = $17,
-        reapply_eligible_date = $18,
-        notes = $19,
+        career_page_url = $5,
+        job_posting_url = $6,
+        source_referral = $7,
+        application_status = $8,
+        priority = $9,
+        date_applied = $10,
+        last_followup = $11,
+        next_followup = $12,
+        recruiter_contact = $13,
+        current_stage = $14,
+        interview_date = $15,
+        interview_time = $16,
+        interview_round = $17,
+        outcome = $18,
+        reapply_eligible_date = $19,
+        notes = $20,
         updated_at = NOW()
-      WHERE id = $20
+      WHERE id = $21
       RETURNING *
     `;
 
@@ -351,6 +375,7 @@ router.put('/:id', async (req, res, next) => {
       city,
       company_type,
       role_title,
+      career_page_url,
       job_posting_url,
       source_referral,
       application_status,
@@ -370,7 +395,17 @@ router.put('/:id', async (req, res, next) => {
     ];
 
     const result = await pool.query(updateQuery, values);
-    res.json(result.rows[0]);
+    const updated = result.rows[0];
+
+    if (sync_career_page && career_page_url && career_page_url !== existing.career_page_url) {
+      await pool.query(
+        `UPDATE jobs SET career_page_url = $1, updated_at = NOW()
+         WHERE LOWER(TRIM(company)) = LOWER(TRIM($2)) AND id != $3`,
+        [career_page_url, company.trim(), updated.id]
+      );
+    }
+
+    res.json(updated);
   } catch (err) {
     next(err);
   }

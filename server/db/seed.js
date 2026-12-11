@@ -39,6 +39,7 @@ async function seed() {
         city,
         company_type,
         role_title,
+        career_page_url,
         job_posting_url,
         source_referral,
         application_status,
@@ -54,7 +55,7 @@ async function seed() {
         outcome,
         reapply_eligible_date,
         notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
     `;
 
     let inserted = 0;
@@ -64,6 +65,7 @@ async function seed() {
         item['City'] || item.city || null,
         item['Company Type'] || item.company_type || null,
         item['Role / Job Title'] || item.role_title || null,
+        item['Career Page URL'] || item.career_page_url || null,
         item['Job Posting URL'] || item.job_posting_url || null,
         item['Source / Referral'] || item.source_referral || null,
         item['Application Status'] || item.application_status || 'To Apply',
