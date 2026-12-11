@@ -4,7 +4,7 @@ A modern, full-stack job application management system to track your job search 
 
 ## Tech Stack
 
-- **Frontend**: React + Vite + Ant Design
+- **Frontend**: React + Vite + Tailwind CSS + Radix UI
 - **Backend**: Express.js
 - **Database**: Supabase (PostgreSQL)
 
