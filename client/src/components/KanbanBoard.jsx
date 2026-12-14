@@ -21,6 +21,7 @@ import {
   getCompanyInitials,
   getRoleTheme,
   formatDisplayDate,
+  getTodayDateInput,
   getDeadlineMeta,
   safeExternalUrl,
   STATUS_LIST,
@@ -250,24 +251,53 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
     return map;
   }, [filteredJobs]);
 
-  const moveJobToStatus = async (job, targetStatus, skipUndo = false) => {
-    if (!job || job.status === targetStatus) return;
+  const moveJobToStatus = async (
+    job,
+    targetStatus,
+    skipUndo = false,
+    restoreDateApplied = undefined
+  ) => {
+    if (!job || (job.status === targetStatus && restoreDateApplied === undefined)) return;
     const prevStatus = job.status;
+    const prevDateApplied = job.application_date || job.date_applied || null;
     const id = job.id || job._id;
     const key = String(id);
     const seq = (statusSeqRef.current.get(key) || 0) + 1;
     statusSeqRef.current.set(key, seq);
 
+    const shouldAutoFillDate =
+      restoreDateApplied === undefined &&
+      targetStatus === 'Applied' &&
+      (!prevDateApplied ||
+        ['To Apply', 'Looking for a Referral'].includes(prevStatus));
+
+    const nextDateApplied =
+      restoreDateApplied !== undefined
+        ? restoreDateApplied
+        : shouldAutoFillDate
+        ? getTodayDateInput()
+        : prevDateApplied;
+
     setJobs((prev) =>
       prev.map((j) =>
         String(j.id || j._id) === key
-          ? { ...j, status: targetStatus, application_status: targetStatus }
+          ? {
+              ...j,
+              status: targetStatus,
+              application_status: targetStatus,
+              application_date: nextDateApplied,
+              date_applied: nextDateApplied,
+            }
           : j
       )
     );
 
     try {
-      const updated = await updateJobStatus(id, targetStatus);
+      const extra =
+        restoreDateApplied !== undefined || shouldAutoFillDate
+          ? { date_applied: nextDateApplied }
+          : {};
+      const updated = await updateJobStatus(id, targetStatus, extra);
       if (statusSeqRef.current.get(key) !== seq) return;
       setJobs((prev) =>
         prev.map((j) => (String(j.id || j._id) === key ? { ...j, ...updated } : j))
@@ -282,9 +312,10 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
               label: 'Undo',
               onClick: () =>
                 moveJobToStatus(
-                  { ...job, status: targetStatus },
+                  { ...job, status: targetStatus, application_date: nextDateApplied },
                   prevStatus,
-                  true
+                  true,
+                  prevDateApplied
                 ),
             },
       });
@@ -293,7 +324,13 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
       setJobs((prev) =>
         prev.map((j) =>
           String(j.id || j._id) === key
-            ? { ...j, status: prevStatus, application_status: prevStatus }
+            ? {
+                ...j,
+                status: prevStatus,
+                application_status: prevStatus,
+                application_date: prevDateApplied,
+                date_applied: prevDateApplied,
+              }
             : j
         )
       );

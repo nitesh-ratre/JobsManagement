@@ -266,6 +266,12 @@ router.post('/', async (req, res, next) => {
       RETURNING *
     `;
 
+    const resolvedStatus = application_status || 'To Apply';
+    const resolvedDateApplied =
+      resolvedStatus === 'Applied' && !date_applied
+        ? new Date().toISOString().slice(0, 10)
+        : date_applied;
+
     const values = [
       company.trim(),
       city,
@@ -275,10 +281,10 @@ router.post('/', async (req, res, next) => {
       career_page_url,
       job_posting_url,
       source_referral,
-      application_status || 'To Apply',
+      resolvedStatus,
       priority || 'Medium',
       application_deadline,
-      date_applied,
+      resolvedDateApplied,
       last_followup,
       next_followup,
       recruiter_contact,
@@ -382,6 +388,13 @@ router.put('/:id', async (req, res, next) => {
       RETURNING *
     `;
 
+    const resolvedDateApplied =
+      application_status === 'Applied' &&
+      existing.application_status !== 'Applied' &&
+      !date_applied
+        ? new Date().toISOString().slice(0, 10)
+        : date_applied;
+
     const values = [
       company.trim(),
       city,
@@ -394,7 +407,7 @@ router.put('/:id', async (req, res, next) => {
       application_status,
       priority,
       application_deadline,
-      date_applied,
+      resolvedDateApplied,
       last_followup,
       next_followup,
       recruiter_contact,
@@ -432,20 +445,40 @@ router.put('/:id', async (req, res, next) => {
 router.patch('/:id/status', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { status, application_status } = req.body;
+    const { status, application_status, date_applied } = req.body;
     const newStatus = status || application_status;
 
     if (!newStatus || typeof newStatus !== 'string') {
       return res.status(400).json({ error: 'Status is required' });
     }
 
-    const result = await pool.query(
-      `UPDATE jobs 
-       SET application_status = $1, updated_at = NOW() 
-       WHERE id = $2 
-       RETURNING *`,
-      [newStatus.trim(), id]
+    const trimmedStatus = newStatus.trim();
+    const hasExplicitDateApplied = Object.prototype.hasOwnProperty.call(
+      req.body,
+      'date_applied'
     );
+
+    const result = hasExplicitDateApplied
+      ? await pool.query(
+          `UPDATE jobs
+           SET application_status = $1, date_applied = $2, updated_at = NOW()
+           WHERE id = $3
+           RETURNING *`,
+          [trimmedStatus, date_applied || null, id]
+        )
+      : await pool.query(
+          `UPDATE jobs
+           SET application_status = $1,
+               date_applied = CASE
+                 WHEN $2::boolean AND (date_applied IS NULL OR application_status IN ('To Apply', 'Looking for a Referral'))
+                   THEN CURRENT_DATE
+                 ELSE date_applied
+               END,
+               updated_at = NOW()
+           WHERE id = $3
+           RETURNING *`,
+          [trimmedStatus, trimmedStatus === 'Applied', id]
+        );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Job not found' });

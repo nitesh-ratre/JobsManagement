@@ -326,9 +326,12 @@ export function JobSheet({
       const next = { ...prev, [key]: value };
       if (key === 'status') {
         if (
-          (value === 'Applied' || value === 'In Progress') &&
-          !prev.application_date
+          value === 'Applied' &&
+          (!prev.application_date ||
+            ['To Apply', 'Looking for a Referral'].includes(prev.status))
         ) {
+          next.application_date = dayjs().format('YYYY-MM-DD');
+        } else if (value === 'In Progress' && !prev.application_date) {
           next.application_date = dayjs().format('YYYY-MM-DD');
         }
         if (

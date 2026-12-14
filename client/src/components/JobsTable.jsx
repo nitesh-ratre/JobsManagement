@@ -32,6 +32,7 @@ import {
   getRoleTheme,
   assignRoleThemes,
   formatDisplayDate,
+  getTodayDateInput,
   getDeadlineMeta,
   safeExternalUrl,
   STATUS_LIST,
@@ -176,24 +177,53 @@ const JobsTable = ({ refreshKey = 0 }) => {
     setSheetOpen(true);
   };
 
-  const handleQuickStatusChange = async (job, nextStatus, skipUndo = false) => {
-    if (job.status === nextStatus) return;
+  const handleQuickStatusChange = async (
+    job,
+    nextStatus,
+    skipUndo = false,
+    restoreDateApplied = undefined
+  ) => {
+    if (job.status === nextStatus && restoreDateApplied === undefined) return;
     const prevStatus = job.status;
+    const prevDateApplied = job.application_date || job.date_applied || null;
     const id = job.id || job._id;
     const key = String(id);
     const seq = (statusSeqRef.current.get(key) || 0) + 1;
     statusSeqRef.current.set(key, seq);
 
+    const shouldAutoFillDate =
+      restoreDateApplied === undefined &&
+      nextStatus === 'Applied' &&
+      (!prevDateApplied ||
+        ['To Apply', 'Looking for a Referral'].includes(prevStatus));
+
+    const nextDateApplied =
+      restoreDateApplied !== undefined
+        ? restoreDateApplied
+        : shouldAutoFillDate
+        ? getTodayDateInput()
+        : prevDateApplied;
+
     setJobs((prev) =>
       prev.map((j) =>
         String(j.id || j._id) === key
-          ? { ...j, status: nextStatus, application_status: nextStatus }
+          ? {
+              ...j,
+              status: nextStatus,
+              application_status: nextStatus,
+              application_date: nextDateApplied,
+              date_applied: nextDateApplied,
+            }
           : j
       )
     );
 
     try {
-      const updated = await updateJobStatus(id, nextStatus);
+      const extra =
+        restoreDateApplied !== undefined || shouldAutoFillDate
+          ? { date_applied: nextDateApplied }
+          : {};
+      const updated = await updateJobStatus(id, nextStatus, extra);
       if (statusSeqRef.current.get(key) !== seq) return;
       setJobs((prev) =>
         prev.map((j) => (String(j.id || j._id) === key ? { ...j, ...updated } : j))
@@ -208,9 +238,10 @@ const JobsTable = ({ refreshKey = 0 }) => {
               label: 'Undo',
               onClick: () =>
                 handleQuickStatusChange(
-                  { ...job, status: nextStatus },
+                  { ...job, status: nextStatus, application_date: nextDateApplied },
                   prevStatus,
-                  true
+                  true,
+                  prevDateApplied
                 ),
             },
       });
@@ -219,7 +250,13 @@ const JobsTable = ({ refreshKey = 0 }) => {
       setJobs((prev) =>
         prev.map((j) =>
           String(j.id || j._id) === key
-            ? { ...j, status: prevStatus, application_status: prevStatus }
+            ? {
+                ...j,
+                status: prevStatus,
+                application_status: prevStatus,
+                application_date: prevDateApplied,
+                date_applied: prevDateApplied,
+              }
             : j
         )
       );

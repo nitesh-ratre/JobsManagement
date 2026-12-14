@@ -271,6 +271,11 @@ export const formatDateInput = (val) => {
 };
 
 /**
+ * Return today's local calendar date in YYYY-MM-DD format.
+ */
+export const getTodayDateInput = () => dayjs().format('YYYY-MM-DD');
+
+/**
  * Format a date string cleanly in local time without UTC-midnight off-by-one shifts.
  */
 export const formatDisplayDate = (val) => {
@@ -487,10 +492,12 @@ export const updateJob = async (id, jobData) => {
   return mapBackendToFrontend(response.data);
 };
 
-export const updateJobStatus = async (id, status) => {
-  const response = await api.patch(`/jobs/${id}/status`, {
-    application_status: status,
-  });
+export const updateJobStatus = async (id, status, extra = {}) => {
+  const payload = { application_status: status };
+  if (Object.prototype.hasOwnProperty.call(extra, 'date_applied')) {
+    payload.date_applied = extra.date_applied || null;
+  }
+  const response = await api.patch(`/jobs/${id}/status`, payload);
   return mapBackendToFrontend(response.data);
 };
 
