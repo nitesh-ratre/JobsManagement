@@ -17,6 +17,7 @@ import {
   ListChecks,
   X,
   Mail,
+  User,
 } from 'lucide-react';
 import {
   Sheet,
@@ -84,6 +85,8 @@ const EMPTY_FORM = {
   job_url: '',
   source: '',
   contact_person: '',
+  contact_name: '',
+  contact_email: '',
   outcome: '',
   reapply_eligible_date: '',
   key_requirements: [],
@@ -113,6 +116,8 @@ const jobToForm = (job) => ({
   job_url: job.job_url || job.job_posting_url || '',
   source: job.source || job.source_referral || '',
   contact_person: job.contact_person || job.recruiter_contact || '',
+  contact_name: job.contact_name || '',
+  contact_email: job.contact_email || '',
   outcome: job.outcome || '',
   reapply_eligible_date: toDateInput(job.reapply_eligible_date),
   key_requirements: normalizeKeyRequirements(job.key_requirements),
@@ -162,6 +167,7 @@ export function JobSheet({
   const careerUrlInputRef = useRef(null);
   const jobUrlInputRef = useRef(null);
   const recruiterInputRef = useRef(null);
+  const contactEmailInputRef = useRef(null);
   const reqInputRef = useRef(null);
   const reqRowRefs = useRef([]);
 
@@ -498,6 +504,12 @@ export function JobSheet({
       nextErrors.job_url =
         'Enter a valid URL starting with http:// or https://';
     }
+    if (
+      form.contact_email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contact_email.trim())
+    ) {
+      nextErrors.contact_email = 'Enter a valid email address.';
+    }
     setErrors(nextErrors);
 
     if (nextErrors.company) {
@@ -510,6 +522,10 @@ export function JobSheet({
     }
     if (nextErrors.job_url) {
       jobUrlInputRef.current?.focus();
+      return false;
+    }
+    if (nextErrors.contact_email) {
+      contactEmailInputRef.current?.focus();
       return false;
     }
     return true;
@@ -539,6 +555,8 @@ export function JobSheet({
         job_id: form.job_id.trim() || null,
         career_page_url: form.career_page_url.trim() || null,
         job_url: form.job_url.trim() || null,
+        contact_name: form.contact_name.trim() || null,
+        contact_email: form.contact_email.trim() || null,
         application_deadline: form.application_deadline || null,
         key_requirements: finalRequirements,
         interview_time:
@@ -1157,6 +1175,63 @@ export function JobSheet({
                   {errors.job_url && (
                     <p className="text-xs text-destructive">{errors.job_url}</p>
                   )}
+                </div>
+              </section>
+
+              {/* Section 3b: Outreach Recipient (Optional) */}
+              <section className="space-y-3 rounded-xl border bg-zinc-50/50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Mail className="h-3.5 w-3.5 text-primary" />
+                    <h2>Email Recipient (Optional)</h2>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Auto-fills Gmail compose &amp; AI greeting
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="job-contact-name"
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <User className="h-3.5 w-3.5 text-muted-foreground" />
+                      Person Name
+                    </Label>
+                    <Input
+                      id="job-contact-name"
+                      value={form.contact_name}
+                      onChange={(e) => setField('contact_name', e.target.value)}
+                      placeholder="e.g. Priya Sharma"
+                      className="bg-background"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="job-contact-email"
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <Mail className="h-3.5 w-3.5 text-muted-foreground" />
+                      Recipient Email
+                    </Label>
+                    <Input
+                      ref={contactEmailInputRef}
+                      id="job-contact-email"
+                      type="email"
+                      value={form.contact_email}
+                      onChange={(e) => setField('contact_email', e.target.value)}
+                      placeholder="e.g. priya@company.com"
+                      className="bg-background"
+                      aria-invalid={Boolean(errors.contact_email)}
+                    />
+                    {errors.contact_email && (
+                      <p className="text-xs text-destructive">
+                        {errors.contact_email}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </section>
 

@@ -2,6 +2,22 @@ import { Router } from 'express';
 import pool from '../db/pool.js';
 
 const router = Router();
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+let contactColumnsReady = false;
+async function ensureContactColumns() {
+  if (contactColumnsReady) return;
+  await pool.query(`
+    ALTER TABLE jobs
+      ADD COLUMN IF NOT EXISTS contact_name VARCHAR(255),
+      ADD COLUMN IF NOT EXISTS contact_email VARCHAR(255)
+  `);
+  contactColumnsReady = true;
+}
+
+ensureContactColumns().catch((err) => {
+  console.error('Failed to auto-migrate job contact columns:', err.message);
+});
 
 /**
  * Normalize key_requirements into a clean array of non-empty strings.
@@ -145,6 +161,7 @@ router.get('/stats', async (req, res, next) => {
  */
 router.get('/', async (req, res, next) => {
   try {
+    await ensureContactColumns();
     const { status, city, company_type, priority, search, sortBy, order } = req.query;
 
     let queryStr = 'SELECT * FROM jobs WHERE 1=1';
@@ -181,7 +198,9 @@ router.get('/', async (req, res, next) => {
         notes ILIKE ${p} OR
         key_requirements::text ILIKE ${p} OR
         source_referral ILIKE ${p} OR
-        recruiter_contact ILIKE ${p}
+        recruiter_contact ILIKE ${p} OR
+        contact_name ILIKE ${p} OR
+        contact_email ILIKE ${p}
       )`;
     }
 
@@ -235,6 +254,7 @@ router.get('/:id', async (req, res, next) => {
  */
 router.post('/', async (req, res, next) => {
   try {
+    await ensureContactColumns();
     const {
       company,
       city = null,
@@ -251,6 +271,8 @@ router.post('/', async (req, res, next) => {
       last_followup = null,
       next_followup = null,
       recruiter_contact = null,
+      contact_name = null,
+      contact_email = null,
       current_stage = 'Not Started',
       interview_date = null,
       interview_time = null,
@@ -265,6 +287,17 @@ router.post('/', async (req, res, next) => {
     if (!company || typeof company !== 'string' || company.trim() === '') {
       return res.status(400).json({ error: 'Company name is required' });
     }
+    const cleanContactEmail =
+      typeof contact_email === 'string' && contact_email.trim() !== ''
+        ? contact_email.trim()
+        : null;
+    if (cleanContactEmail && !EMAIL_REGEX.test(cleanContactEmail)) {
+      return res.status(400).json({ error: 'Enter a valid recipient email address' });
+    }
+    const cleanContactName =
+      typeof contact_name === 'string' && contact_name.trim() !== ''
+        ? contact_name.trim()
+        : null;
 
     const insertQuery = `
       INSERT INTO jobs (
@@ -283,6 +316,8 @@ router.post('/', async (req, res, next) => {
         last_followup,
         next_followup,
         recruiter_contact,
+        contact_name,
+        contact_email,
         current_stage,
         interview_date,
         interview_time,
@@ -291,7 +326,7 @@ router.post('/', async (req, res, next) => {
         reapply_eligible_date,
         key_requirements,
         notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb, $23)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24::jsonb, $25)
       RETURNING *
     `;
 
@@ -320,6 +355,8 @@ router.post('/', async (req, res, next) => {
       last_followup,
       next_followup,
       recruiter_contact,
+      cleanContactName,
+      cleanContactEmail,
       current_stage || 'Not Started',
       interview_date,
       interview_time,
@@ -353,6 +390,7 @@ router.post('/', async (req, res, next) => {
  */
 router.put('/:id', async (req, res, next) => {
   try {
+    await ensureContactColumns();
     const { id } = req.params;
 
     // Check existence
@@ -378,6 +416,8 @@ router.put('/:id', async (req, res, next) => {
       last_followup = existing.last_followup,
       next_followup = existing.next_followup,
       recruiter_contact = existing.recruiter_contact,
+      contact_name = existing.contact_name,
+      contact_email = existing.contact_email,
       current_stage = existing.current_stage,
       interview_date = existing.interview_date,
       interview_time = existing.interview_time,
@@ -392,6 +432,17 @@ router.put('/:id', async (req, res, next) => {
     if (!company || typeof company !== 'string' || company.trim() === '') {
       return res.status(400).json({ error: 'Company name is required' });
     }
+    const cleanContactEmail =
+      typeof contact_email === 'string' && contact_email.trim() !== ''
+        ? contact_email.trim()
+        : null;
+    if (cleanContactEmail && !EMAIL_REGEX.test(cleanContactEmail)) {
+      return res.status(400).json({ error: 'Enter a valid recipient email address' });
+    }
+    const cleanContactName =
+      typeof contact_name === 'string' && contact_name.trim() !== ''
+        ? contact_name.trim()
+        : null;
 
     const updateQuery = `
       UPDATE jobs SET
@@ -410,16 +461,18 @@ router.put('/:id', async (req, res, next) => {
         last_followup = $13,
         next_followup = $14,
         recruiter_contact = $15,
-        current_stage = $16,
-        interview_date = $17,
-        interview_time = $18,
-        interview_round = $19,
-        outcome = $20,
-        reapply_eligible_date = $21,
-        key_requirements = $22::jsonb,
-        notes = $23,
+        contact_name = $16,
+        contact_email = $17,
+        current_stage = $18,
+        interview_date = $19,
+        interview_time = $20,
+        interview_round = $21,
+        outcome = $22,
+        reapply_eligible_date = $23,
+        key_requirements = $24::jsonb,
+        notes = $25,
         updated_at = NOW()
-      WHERE id = $24
+      WHERE id = $26
       RETURNING *
     `;
 
@@ -449,6 +502,8 @@ router.put('/:id', async (req, res, next) => {
       last_followup,
       next_followup,
       recruiter_contact,
+      cleanContactName,
+      cleanContactEmail,
       current_stage,
       interview_date,
       interview_time,

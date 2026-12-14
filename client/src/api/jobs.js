@@ -430,6 +430,8 @@ const mapBackendToFrontend = (job) => {
     follow_up_date: job.next_followup ?? job.follow_up_date ?? null,
     last_follow_up: job.last_followup ?? job.last_follow_up ?? null,
     contact_person: job.recruiter_contact ?? job.contact_person ?? '',
+    contact_name: job.contact_name ?? '',
+    contact_email: job.contact_email ?? '',
     key_requirements: normalizeKeyRequirements(job.key_requirements),
   };
 };
@@ -479,6 +481,8 @@ const mapFrontendToBackend = (data) => {
     'last_followup',
     'next_followup',
     'recruiter_contact',
+    'contact_name',
+    'contact_email',
     'interview_date',
     'interview_time',
     'interview_round',

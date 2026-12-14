@@ -33,13 +33,18 @@ const maskEmail = (email) => {
 async function getEffectiveSettings() {
   const res = await pool.query('SELECT * FROM email_settings WHERE id = 1');
   const row = res.rows[0] || {};
+  const rawModel = (
+    row.gemini_model ||
+    process.env.GEMINI_MODEL ||
+    DEFAULT_GEMINI_MODEL
+  ).trim();
+  const geminiModel = ALLOWED_GEMINI_MODELS.includes(rawModel)
+    ? rawModel
+    : DEFAULT_GEMINI_MODEL;
+
   return {
     geminiApiKey: (row.gemini_api_key || process.env.GEMINI_API_KEY || '').trim(),
-    geminiModel: (
-      row.gemini_model ||
-      process.env.GEMINI_MODEL ||
-      DEFAULT_GEMINI_MODEL
-    ).trim(),
+    geminiModel,
     gmailUser: (row.gmail_user || process.env.GMAIL_USER || '').trim(),
     gmailAppPassword: (
       row.gmail_app_password ||
@@ -118,8 +123,7 @@ async function callGeminiJson({ apiKey, model, systemPrompt, userPrompt }) {
     new Set([
       primaryModel,
       'gemini-3.5-flash-lite',
-      'gemini-2.5-flash-lite',
-      'gemini-2.5-flash',
+      'gemini-3.5-flash',
       'gemini-flash-latest',
     ])
   );
@@ -140,7 +144,7 @@ async function callGeminiJson({ apiKey, model, systemPrompt, userPrompt }) {
       const isTransient =
         err.rawStatus === 503 || err.rawStatus === 429 || err.status >= 500;
       if (!isTransient || i === candidates.length - 1) throw err;
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 700));
     }
   }
   if (!data && lastErr) throw lastErr;
@@ -420,6 +424,8 @@ router.post('/ai-draft', async (req, res, next) => {
         jobContext.career_page_url || dbJob.career_page_url || '',
       recruiter_contact:
         jobContext.recruiter_contact || dbJob.recruiter_contact || '',
+      contact_name: (jobContext.contact_name || dbJob.contact_name || '').trim(),
+      contact_email: (jobContext.contact_email || dbJob.contact_email || '').trim(),
       key_requirements: rawReqs
         .map((r) => String(r || '').trim())
         .filter(Boolean),
@@ -438,6 +444,7 @@ router.post('/ai-draft', async (req, res, next) => {
     const systemPrompt = [
       'You are an expert career communications assistant integrated into a job application tracker (similar to Gemini "Help me write" inside Gmail Compose).',
       'Write concise, authentic, human-sounding job outreach, referral request, or follow-up emails.',
+      'If a Recipient Person Name is provided, greet them directly by name instead of a generic team greeting.',
       'Avoid clichés, buzzword fluff, or fake claims. Ground every claim only in the provided sender profile and job context.',
       'Keep paragraphs tight and easy to scan. Include a clear subject line and plain-text email body with greeting and sign-off.',
       'Return strictly valid JSON with keys: "subject" (string), "body" (string, plain text with \\n line breaks), and "summary" (short 4-8 word note of what changed or was drafted).',
@@ -452,6 +459,8 @@ router.post('/ai-draft', async (req, res, next) => {
       merged.job_id ? `Job ID / Requisition: ${merged.job_id}` : null,
       merged.city ? `Location: ${merged.city}` : null,
       merged.status ? `Current Application Status: ${merged.status}` : null,
+      merged.contact_name ? `Recipient Person Name: ${merged.contact_name}` : null,
+      merged.contact_email ? `Recipient Email: ${merged.contact_email}` : null,
       merged.recruiter_contact
         ? `Recipient / Contact Info: ${merged.recruiter_contact}`
         : null,

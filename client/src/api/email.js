@@ -40,6 +40,17 @@ export const extractEmailAddress = (text = '') => {
 };
 
 /**
+ * Resolve preferred recipient email from dedicated contact_email first, then legacy recruiter_contact.
+ */
+export const getPreferredRecipientEmail = (job) => {
+  if (!job) return '';
+  return (
+    extractEmailAddress(job.contact_email || '') ||
+    extractEmailAddress(job.contact_person || job.recruiter_contact || '')
+  );
+};
+
+/**
  * Pick an initial optional Email Type based on the job's current application status.
  */
 export const defaultIntentForJob = (job) => {
@@ -72,6 +83,8 @@ export const buildJobEmailContext = (job, selectedRequirements = []) => {
     status: job.status || job.application_status,
     job_url: job.job_url || job.job_posting_url,
     career_page_url: job.career_page_url,
+    contact_name: (job.contact_name || '').trim(),
+    contact_email: (job.contact_email || '').trim(),
     recruiter_contact: job.contact_person || job.recruiter_contact,
     key_requirements: selectedRequirements,
     notes: job.notes,

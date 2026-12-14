@@ -17,6 +17,8 @@ CREATE TABLE jobs (
   last_followup DATE,
   next_followup DATE,
   recruiter_contact VARCHAR(255),
+  contact_name VARCHAR(255),
+  contact_email VARCHAR(255),
   current_stage VARCHAR(50) DEFAULT 'Not Started',
   interview_date DATE,
   interview_time TIME,

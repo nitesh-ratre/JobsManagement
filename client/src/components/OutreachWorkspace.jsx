@@ -35,7 +35,7 @@ import {
   EMAIL_REGEX,
   EMAIL_INTENTS,
   QUICK_REFINE_PROMPTS,
-  extractEmailAddress,
+  getPreferredRecipientEmail,
   defaultIntentForJob,
   extractRoleRequirements,
   buildJobEmailContext,
@@ -135,7 +135,7 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
     setSelectedJobId(nextId);
     setIntent(defaultIntentForJob(jobObj));
     setSelectedReqIndices(extractRoleRequirements(jobObj).map((_, i) => i));
-    setTo(extractEmailAddress(jobObj.contact_person || jobObj.recruiter_contact || ''));
+    setTo(getPreferredRecipientEmail(jobObj));
     setSubject('');
     setBody('');
     setHistoryScope('role');
@@ -653,6 +653,15 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
                   aria-invalid={Boolean(errors.to)}
                   className="h-8 flex-1 border-0 bg-transparent px-0 text-sm text-slate-900 shadow-none placeholder:text-slate-400 focus-visible:ring-0"
                 />
+                {(activeJob?.contact_name ||
+                  activeJob?.contact_person ||
+                  activeJob?.recruiter_contact) && (
+                  <span className="hidden sm:inline-block shrink-0 max-w-[180px] truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">
+                    {activeJob.contact_name ||
+                      activeJob.contact_person ||
+                      activeJob.recruiter_contact}
+                  </span>
+                )}
               </div>
               {errors.to && (
                 <p className="mt-1 pl-[68px] text-xs text-red-600">{errors.to}</p>
@@ -942,6 +951,24 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
                     </div>
                   )}
                 </div>
+
+                {(activeJob.contact_name || activeJob.contact_email) && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs space-y-0.5">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      Outreach Recipient
+                    </span>
+                    {activeJob.contact_name && (
+                      <div className="font-medium text-slate-900 truncate">
+                        {activeJob.contact_name}
+                      </div>
+                    )}
+                    {activeJob.contact_email && (
+                      <div className="text-[11px] text-slate-600 truncate">
+                        {activeJob.contact_email}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {(activeJob.job_id || deadlineMeta) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">

@@ -38,7 +38,7 @@ import {
   EMAIL_REGEX,
   EMAIL_INTENTS,
   QUICK_REFINE_PROMPTS,
-  extractEmailAddress,
+  getPreferredRecipientEmail,
   defaultIntentForJob,
   extractRoleRequirements,
   buildJobEmailContext,
@@ -146,7 +146,7 @@ export function EmailComposeModal({
     setSelectedReqIndices(
       extractRoleRequirements(job).map((_, idx) => idx)
     );
-    setTo(extractEmailAddress(job?.contact_person || job?.recruiter_contact || ''));
+    setTo(getPreferredRecipientEmail(job));
     setSubject('');
     setBody('');
     setUpdateFollowup(true);
@@ -171,9 +171,7 @@ export function EmailComposeModal({
       setSelectedReqIndices(
         extractRoleRequirements(found).map((_, idx) => idx)
       );
-      const foundEmail = extractEmailAddress(
-        found.contact_person || found.recruiter_contact || ''
-      );
+      const foundEmail = getPreferredRecipientEmail(found);
       if (foundEmail) setTo(foundEmail);
       getEmailHistory(found.id)
         .then((h) => setHistoryItems(Array.isArray(h) ? h : []))
@@ -539,9 +537,13 @@ export function EmailComposeModal({
                         aria-invalid={Boolean(errors.to)}
                         className="h-8 flex-1 border-0 bg-transparent px-0 text-sm text-slate-900 shadow-none placeholder:text-slate-400 focus-visible:ring-0"
                       />
-                      {(activeJob?.contact_person || activeJob?.recruiter_contact) && (
-                        <span className="hidden sm:inline-block shrink-0 max-w-[180px] truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-                          {activeJob.contact_person || activeJob.recruiter_contact}
+                      {(activeJob?.contact_name ||
+                        activeJob?.contact_person ||
+                        activeJob?.recruiter_contact) && (
+                        <span className="hidden sm:inline-block shrink-0 max-w-[200px] truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700">
+                          {activeJob.contact_name ||
+                            activeJob.contact_person ||
+                            activeJob.recruiter_contact}
                         </span>
                       )}
                     </div>
