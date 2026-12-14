@@ -13,12 +13,14 @@ import {
   ArrowUp,
   ArrowDown,
   ChevronDown,
+  ChevronRight,
   X,
   Briefcase,
   Building2,
   Plus,
   Layers,
   List,
+  ListChecks,
   AlertCircle,
 } from 'lucide-react';
 import {
@@ -92,6 +94,8 @@ const JobsTable = ({ refreshKey = 0 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [selectedJob, setSelectedJob] = useState(null);
   const [prefillCompany, setPrefillCompany] = useState(null);
+  const [sheetInitialFocus, setSheetInitialFocus] = useState(null);
+  const [expandedReqIds, setExpandedReqIds] = useState(() => new Set());
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -160,14 +164,16 @@ const JobsTable = ({ refreshKey = 0 }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleEdit = (record) => {
+  const handleEdit = (record, focusSection = null) => {
     setPrefillCompany(null);
+    setSheetInitialFocus(focusSection);
     setSelectedJob(record);
     setSheetOpen(true);
   };
 
   const handleAddRoleForCompany = (companySource) => {
     setSelectedJob(null);
+    setSheetInitialFocus(null);
     setPrefillCompany({
       company: companySource.company,
       city: companySource.city || '',
@@ -175,6 +181,16 @@ const JobsTable = ({ refreshKey = 0 }) => {
       career_page_url: companySource.career_page_url || '',
     });
     setSheetOpen(true);
+  };
+
+  const toggleRequirements = (jobId) => {
+    const key = String(jobId);
+    setExpandedReqIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   };
 
   const handleQuickStatusChange = async (
@@ -338,7 +354,9 @@ const JobsTable = ({ refreshKey = 0 }) => {
         (job.city && job.city.toLowerCase().includes(query)) ||
         (job.company_type && job.company_type.toLowerCase().includes(query)) ||
         (job.current_stage && job.current_stage.toLowerCase().includes(query)) ||
-        (job.notes && job.notes.toLowerCase().includes(query));
+        (job.notes && job.notes.toLowerCase().includes(query)) ||
+        (Array.isArray(job.key_requirements) &&
+          job.key_requirements.some((req) => req.toLowerCase().includes(query)));
 
       const matchesStatus =
         statusFilter === 'ALL' ||
@@ -445,6 +463,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
       'Next Follow-up',
       'Career Page URL',
       'Application Link',
+      'Key Requirements',
       'Recruiter',
       'Added On',
       'Notes',
@@ -473,6 +492,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
           esc(j.follow_up_date),
           esc(j.career_page_url),
           esc(j.job_url),
+          esc((j.key_requirements || []).join(' | ')),
           esc(j.contact_person),
           esc(j.created_at),
           esc(j.notes),
@@ -868,6 +888,11 @@ const JobsTable = ({ refreshKey = 0 }) => {
                         const priority = job.priority || 'Medium';
                         const jobUrl = safeExternalUrl(job.job_url);
                         const roleTheme = roleThemes[roleIdx];
+                        const reqs = Array.isArray(job.key_requirements)
+                          ? job.key_requirements
+                          : [];
+                        const isReqExpanded = expandedReqIds.has(String(id));
+                        const reqPanelId = `grouped-req-panel-${id}`;
                         const deadlineMeta =
                           job.application_deadline &&
                           ['To Apply', 'Looking for a Referral'].includes(status)
@@ -875,117 +900,132 @@ const JobsTable = ({ refreshKey = 0 }) => {
                             : null;
 
                         return (
-                          <div
-                            key={id}
-                            className={`flex flex-col gap-3 px-4 py-3 transition-colors sm:grid sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4 ${roleTheme.rowBg}`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleEdit(job)}
-                              className="min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-                            >
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-semibold ${roleTheme.pill}`}
-                                >
+                          <div key={id} className={roleTheme.rowBg}>
+                            <div className="flex flex-col gap-3 px-4 py-3 transition-colors sm:grid sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+                              <button
+                                type="button"
+                                onClick={() => handleEdit(job)}
+                                className="min-w-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span
-                                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${roleTheme.dot}`}
-                                  />
-                                  <span className="truncate max-w-[260px]">
-                                    {job.role || 'Role unspecified'}
+                                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-0.5 text-xs font-semibold ${roleTheme.pill}`}
+                                  >
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full shrink-0 ${roleTheme.dot}`}
+                                    />
+                                    <span className="truncate max-w-[260px]">
+                                      {job.role || 'Role unspecified'}
+                                    </span>
                                   </span>
+                                  {job.job_id && (
+                                    <span className="rounded border border-border/80 bg-background/80 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                      #{job.job_id}
+                                    </span>
+                                  )}
+                                  {job.city && job.city !== group.city && (
+                                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                      <MapPin className="h-3 w-3" />
+                                      {job.city}
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground tabular-nums">
+                                <span className="font-medium text-foreground/80">
+                                  {job.current_stage || 'Not Started'}
                                 </span>
-                                {job.job_id && (
-                                  <span className="rounded border border-border/80 bg-background/80 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                                    #{job.job_id}
-                                  </span>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {job.application_date
+                                    ? `Applied ${formatDisplayDate(
+                                        job.application_date
+                                      )}`
+                                    : `Added ${
+                                        formatDisplayDate(job.created_at) || '—'
+                                      }`}
+                                </span>
+                                {deadlineMeta && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <Badge
+                                      variant={deadlineMeta.variant}
+                                      className="px-1.5 py-0 text-[10px]"
+                                    >
+                                      Apply by {formatDisplayDate(job.application_deadline)} ({deadlineMeta.label})
+                                    </Badge>
+                                  </>
                                 )}
-                                {job.city && job.city !== group.city && (
-                                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                                    <MapPin className="h-3 w-3" />
-                                    {job.city}
-                                  </span>
+                                {job.follow_up_date && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>
+                                      Follow-up{' '}
+                                      {formatDisplayDate(job.follow_up_date)}
+                                    </span>
+                                  </>
                                 )}
                               </div>
-                            </button>
 
-                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground tabular-nums">
-                              <span className="font-medium text-foreground/80">
-                                {job.current_stage || 'Not Started'}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span>
-                                {job.application_date
-                                  ? `Applied ${formatDisplayDate(
-                                      job.application_date
-                                    )}`
-                                  : `Added ${
-                                      formatDisplayDate(job.created_at) || '—'
-                                    }`}
-                              </span>
-                              {deadlineMeta && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <Badge
-                                    variant={deadlineMeta.variant}
-                                    className="px-1.5 py-0 text-[10px]"
-                                  >
-                                    Apply by {formatDisplayDate(job.application_deadline)} ({deadlineMeta.label})
-                                  </Badge>
-                                </>
-                              )}
-                              {job.follow_up_date && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span>
-                                    Follow-up{' '}
-                                    {formatDisplayDate(job.follow_up_date)}
-                                  </span>
-                                </>
-                              )}
-                            </div>
+                              <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                                <RoleRequirementsTrigger
+                                  count={reqs.length}
+                                  expanded={isReqExpanded}
+                                  controlsId={reqPanelId}
+                                  onToggle={() => toggleRequirements(id)}
+                                />
 
-                            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
-                              <StatusDropdown
-                                status={status}
-                                onSelect={(s) =>
-                                  handleQuickStatusChange(job, s)
-                                }
-                              />
+                                <StatusDropdown
+                                  status={status}
+                                  onSelect={(s) =>
+                                    handleQuickStatusChange(job, s)
+                                  }
+                                />
 
-                              <Badge
-                                variant={
-                                  PRIORITY_BADGE_VARIANT[priority] || 'neutral'
-                                }
-                              >
-                                {priority}
-                              </Badge>
-
-                              {jobUrl && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-7 px-2 text-xs bg-background"
-                                  asChild
+                                <Badge
+                                  variant={
+                                    PRIORITY_BADGE_VARIANT[priority] || 'neutral'
+                                  }
                                 >
-                                  <a
-                                    href={jobUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                  >
-                                    <ExternalLink className="h-3 w-3 text-primary" />
-                                    Job Link
-                                  </a>
-                                </Button>
-                              )}
+                                  {priority}
+                                </Badge>
 
-                              <RowActionsMenu
-                                job={job}
-                                onEdit={() => handleEdit(job)}
-                                onAddRole={() => handleAddRoleForCompany(job)}
-                                onDelete={() => setDeleteTarget(job)}
-                              />
+                                {jobUrl && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 px-2 text-xs bg-background"
+                                    asChild
+                                  >
+                                    <a
+                                      href={jobUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      <ExternalLink className="h-3 w-3 text-primary" />
+                                      Job Link
+                                    </a>
+                                  </Button>
+                                )}
+
+                                <RowActionsMenu
+                                  job={job}
+                                  onEdit={() => handleEdit(job)}
+                                  onAddRole={() => handleAddRoleForCompany(job)}
+                                  onDelete={() => setDeleteTarget(job)}
+                                />
+                              </div>
                             </div>
+
+                            {isReqExpanded && (
+                              <RoleRequirementsPanel
+                                id={reqPanelId}
+                                requirements={reqs}
+                                dotClass={roleTheme.dot}
+                                onEdit={() => handleEdit(job, 'requirements')}
+                              />
+                            )}
                           </div>
                         );
                       })}
@@ -1008,12 +1048,18 @@ const JobsTable = ({ refreshKey = 0 }) => {
                   const jobUrl = safeExternalUrl(job.job_url);
                   const companyTheme = getCompanyTheme(job.company, idx);
                   const roleTheme = getRoleTheme(job.role, idx);
+                  const reqs = Array.isArray(job.key_requirements)
+                    ? job.key_requirements
+                    : [];
+                  const isReqExpanded = expandedReqIds.has(String(id));
+                  const reqPanelId = `mobile-req-panel-${id}`;
 
                   return (
                     <div
                       key={id}
-                      className={`rounded-xl border ${companyTheme.border} bg-card p-3.5 space-y-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]`}
+                      className={`rounded-xl border ${companyTheme.border} bg-card overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]`}
                     >
+                      <div className="p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
@@ -1064,6 +1110,12 @@ const JobsTable = ({ refreshKey = 0 }) => {
                         >
                           {priority}
                         </Badge>
+                        <RoleRequirementsTrigger
+                          count={reqs.length}
+                          expanded={isReqExpanded}
+                          controlsId={reqPanelId}
+                          onToggle={() => toggleRequirements(id)}
+                        />
                         {job.city && (
                           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                             <MapPin className="h-3 w-3" />
@@ -1109,6 +1161,16 @@ const JobsTable = ({ refreshKey = 0 }) => {
                             </Button>
                           )}
                         </div>
+                      )}
+                      </div>
+
+                      {isReqExpanded && (
+                        <RoleRequirementsPanel
+                          id={reqPanelId}
+                          requirements={reqs}
+                          dotClass={roleTheme.dot}
+                          onEdit={() => handleEdit(job, 'requirements')}
+                        />
                       )}
                     </div>
                   );
@@ -1187,10 +1249,15 @@ const JobsTable = ({ refreshKey = 0 }) => {
                       const jobUrl = safeExternalUrl(job.job_url);
                       const companyTheme = getCompanyTheme(job.company, idx);
                       const roleTheme = getRoleTheme(job.role, idx);
+                      const reqs = Array.isArray(job.key_requirements)
+                        ? job.key_requirements
+                        : [];
+                      const isReqExpanded = expandedReqIds.has(String(id));
+                      const reqPanelId = `flat-req-panel-${id}`;
 
                       return (
+                        <React.Fragment key={id}>
                         <tr
-                          key={id}
                           tabIndex={0}
                           onClick={() => handleEdit(job)}
                           onKeyDown={(e) => {
@@ -1295,6 +1362,13 @@ const JobsTable = ({ refreshKey = 0 }) => {
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="inline-flex items-center justify-end gap-1">
+                              <RoleRequirementsTrigger
+                                count={reqs.length}
+                                expanded={isReqExpanded}
+                                controlsId={reqPanelId}
+                                onToggle={() => toggleRequirements(id)}
+                              />
+
                               {careerUrl && (
                                 <Tooltip>
                                   <TooltipTrigger asChild>
@@ -1352,6 +1426,19 @@ const JobsTable = ({ refreshKey = 0 }) => {
                             </div>
                           </td>
                         </tr>
+                        {isReqExpanded && (
+                          <tr className="bg-zinc-50/50">
+                            <td colSpan={6} className="p-0">
+                              <RoleRequirementsPanel
+                                id={reqPanelId}
+                                requirements={reqs}
+                                dotClass={roleTheme.dot}
+                                onEdit={() => handleEdit(job, 'requirements')}
+                              />
+                            </td>
+                          </tr>
+                        )}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>
@@ -1421,6 +1508,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
         onOpenChange={setSheetOpen}
         jobToEdit={selectedJob}
         prefillCompany={prefillCompany}
+        initialFocus={sheetInitialFocus}
         allJobs={jobs}
         onSuccess={fetchJobsData}
       />
@@ -1516,6 +1604,97 @@ function RowActionsMenu({ job, onEdit, onAddRole, onDelete }) {
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function RoleRequirementsTrigger({ count, expanded, controlsId, onToggle }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={expanded}
+      aria-controls={controlsId}
+      className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+        expanded
+          ? 'border-primary/40 bg-primary/10 text-primary'
+          : count > 0
+          ? 'border-border bg-background text-foreground hover:bg-zinc-100'
+          : 'border-dashed border-border/90 bg-background/70 text-muted-foreground hover:bg-background hover:text-foreground'
+      }`}
+    >
+      <ListChecks className="h-3.5 w-3.5 shrink-0" />
+      <span>Reqs</span>
+      {count > 0 && (
+        <span
+          className={`rounded-full px-1.5 py-0 text-[10px] font-semibold tabular-nums ${
+            expanded
+              ? 'bg-primary/15 text-primary'
+              : 'bg-zinc-100 text-zinc-700'
+          }`}
+        >
+          {count}
+        </span>
+      )}
+      {expanded ? (
+        <ChevronDown className="h-3 w-3 opacity-70" />
+      ) : (
+        <ChevronRight className="h-3 w-3 opacity-70" />
+      )}
+    </button>
+  );
+}
+
+function RoleRequirementsPanel({ id, requirements = [], dotClass = 'bg-primary', onEdit }) {
+  return (
+    <div
+      id={id}
+      className="border-t border-border/60 bg-background/90 px-4 py-3 space-y-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-foreground min-w-0">
+          <ListChecks className="h-3.5 w-3.5 text-primary shrink-0" />
+          <span className="whitespace-nowrap">Key Requirements</span>
+          <span className="whitespace-nowrap shrink-0 rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700 tabular-nums">
+            {requirements.length} {requirements.length === 1 ? 'point' : 'points'}
+          </span>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-xs text-primary hover:bg-primary/5 shrink-0 whitespace-nowrap"
+          onClick={onEdit}
+        >
+          <Pencil className="h-3 w-3" />
+          {requirements.length > 0 ? 'Edit requirements' : 'Add requirements'}
+        </Button>
+      </div>
+
+      {requirements.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          No key requirements saved from the job portal yet. Add bullet points to review them quickly here.
+        </p>
+      ) : (
+        <ul
+          className={`grid grid-cols-1 gap-x-6 gap-y-1.5 ${
+            requirements.length >= 4 ? 'md:grid-cols-2' : ''
+          }`}
+        >
+          {requirements.map((item, idx) => (
+            <li
+              key={idx}
+              className="flex items-start gap-2 text-xs sm:text-[13px] leading-relaxed text-foreground"
+            >
+              <span
+                className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${dotClass}`}
+                aria-hidden="true"
+              />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

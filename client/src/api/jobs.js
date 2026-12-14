@@ -324,6 +324,42 @@ export const getDeadlineMeta = (val) => {
 };
 
 /**
+ * Normalize key_requirements into a clean array of non-empty bullet point strings.
+ */
+export const normalizeKeyRequirements = (val) => {
+  if (!val) return [];
+  if (Array.isArray(val)) {
+    return val.map((item) => String(item ?? '').trim()).filter(Boolean);
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => String(item ?? '').trim()).filter(Boolean);
+      }
+    } catch {
+      return parseRequirementText(trimmed);
+    }
+  }
+  return [];
+};
+
+/**
+ * Parse pasted/multi-line bullet text into distinct requirement strings.
+ */
+export const parseRequirementText = (raw = '') =>
+  String(raw || '')
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[\u2022\u2023\u25E6\u2043\u2219•\-*]|\d+[.)])\s*/, '')
+        .trim()
+    )
+    .filter(Boolean);
+
+/**
  * Allow only http: and https: external links to prevent javascript:/data: URI execution.
  */
 export const safeExternalUrl = (raw) => {
@@ -394,6 +430,7 @@ const mapBackendToFrontend = (job) => {
     follow_up_date: job.next_followup ?? job.follow_up_date ?? null,
     last_follow_up: job.last_followup ?? job.last_follow_up ?? null,
     contact_person: job.recruiter_contact ?? job.contact_person ?? '',
+    key_requirements: normalizeKeyRequirements(job.key_requirements),
   };
 };
 
@@ -454,6 +491,10 @@ const mapFrontendToBackend = (data) => {
       mapped[key] = trimmed === '' ? null : trimmed;
     }
   });
+
+  if ('key_requirements' in mapped) {
+    mapped.key_requirements = normalizeKeyRequirements(mapped.key_requirements);
+  }
 
   return mapped;
 };

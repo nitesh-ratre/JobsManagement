@@ -14,6 +14,8 @@ import {
   Calendar,
   Sparkles,
   Users,
+  ListChecks,
+  X,
 } from 'lucide-react';
 import {
   Sheet,
@@ -44,6 +46,8 @@ import {
   deleteJob,
   formatDateInput,
   getDeadlineMeta,
+  normalizeKeyRequirements,
+  parseRequirementText,
   safeExternalUrl,
   getCompanyTheme,
   getCompanyInitials,
@@ -79,6 +83,7 @@ const EMPTY_FORM = {
   contact_person: '',
   outcome: '',
   reapply_eligible_date: '',
+  key_requirements: [],
   notes: '',
 };
 
@@ -107,6 +112,7 @@ const jobToForm = (job) => ({
   contact_person: job.contact_person || job.recruiter_contact || '',
   outcome: job.outcome || '',
   reapply_eligible_date: toDateInput(job.reapply_eligible_date),
+  key_requirements: normalizeKeyRequirements(job.key_requirements),
   notes: job.notes || '',
 });
 
@@ -121,6 +127,7 @@ export function JobSheet({
   onOpenChange,
   jobToEdit,
   prefillCompany = null,
+  initialFocus = null,
   allJobs = null,
   onSuccess,
 }) {
@@ -134,6 +141,7 @@ export function JobSheet({
   const [pendingSwitchAction, setPendingSwitchAction] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
   const [showExtended, setShowExtended] = useState(false);
+  const [reqDraft, setReqDraft] = useState('');
   const [errors, setErrors] = useState({});
   const [knownJobs, setKnownJobs] = useState(
     Array.isArray(allJobs) ? allJobs : []
@@ -149,13 +157,23 @@ export function JobSheet({
   const careerUrlInputRef = useRef(null);
   const jobUrlInputRef = useRef(null);
   const recruiterInputRef = useRef(null);
+  const reqInputRef = useRef(null);
 
   const isEditMode = Boolean(activeJob && (activeJob.id || activeJob._id));
 
-  const isDirty = Object.keys(EMPTY_FORM).some(
-    (key) =>
-      String(form[key] ?? '').trim() !== String(initialForm[key] ?? '').trim()
-  );
+  const isDirty =
+    Boolean(reqDraft.trim()) ||
+    Object.keys(EMPTY_FORM).some((key) => {
+      if (key === 'key_requirements') {
+        return (
+          JSON.stringify(normalizeKeyRequirements(form.key_requirements)) !==
+          JSON.stringify(normalizeKeyRequirements(initialForm.key_requirements))
+        );
+      }
+      return (
+        String(form[key] ?? '').trim() !== String(initialForm[key] ?? '').trim()
+      );
+    });
 
   useEffect(() => {
     if (Array.isArray(allJobs)) {
@@ -221,6 +239,7 @@ export function JobSheet({
     setErrors({});
     setConfirmingDelete(false);
     setCopiedField(null);
+    setReqDraft('');
     touchedCompanyMetaRef.current = {
       city: Boolean(nextForm.city),
       company_type: Boolean(nextForm.company_type),
@@ -249,6 +268,12 @@ export function JobSheet({
 
     if (jobToEdit) {
       applyFormSnapshot(jobToForm(jobToEdit), jobToEdit);
+      if (initialFocus === 'requirements') {
+        setTimeout(() => {
+          reqInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          reqInputRef.current?.focus();
+        }, 90);
+      }
     } else if (prefillCompany) {
       const next = {
         ...EMPTY_FORM,
@@ -262,7 +287,7 @@ export function JobSheet({
     } else {
       applyFormSnapshot(EMPTY_FORM, null);
     }
-  }, [open, jobToEdit, prefillCompany]);
+  }, [open, jobToEdit, prefillCompany, initialFocus]);
 
   const runWithDirtyCheck = (action) => {
     if (submitting || discardConfirmOpen) return;
@@ -445,6 +470,12 @@ export function JobSheet({
 
     try {
       setSubmitting(true);
+      const pendingPoints = reqDraft.trim() ? parseRequirementText(reqDraft) : [];
+      const finalRequirements = normalizeKeyRequirements([
+        ...(form.key_requirements || []),
+        ...pendingPoints,
+      ]);
+
       const payload = {
         ...form,
         company: form.company.trim(),
@@ -452,6 +483,7 @@ export function JobSheet({
         career_page_url: form.career_page_url.trim() || null,
         job_url: form.job_url.trim() || null,
         application_deadline: form.application_deadline || null,
+        key_requirements: finalRequirements,
         interview_time:
           form.interview_time && form.interview_time.length === 5
             ? `${form.interview_time}:00`
@@ -1059,6 +1091,120 @@ export function JobSheet({
                 </div>
               </section>
 
+              {/* Section 4: Key Requirements (Multi-point Bullet List) */}
+              <section className="space-y-3 rounded-xl border bg-zinc-50/50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <ListChecks className="h-3.5 w-3.5 text-primary" />
+                    <h2>Key Requirements</h2>
+                  </div>
+                  <span className="rounded-full bg-zinc-200/70 px-2 py-0.5 text-[11px] font-medium text-zinc-700 tabular-nums">
+                    {(form.key_requirements || []).length}{' '}
+                    {(form.key_requirements || []).length === 1
+                      ? 'point'
+                      : 'points'}
+                  </span>
+                </div>
+
+                {(form.key_requirements || []).length > 0 && (
+                  <ol className="space-y-2">
+                    {form.key_requirements.map((point, idx) => (
+                      <li key={idx} className="flex items-center gap-2">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-background border text-[11px] font-semibold text-muted-foreground tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <Input
+                          value={point}
+                          onChange={(e) => {
+                            const updated = [...form.key_requirements];
+                            updated[idx] = e.target.value;
+                            setField('key_requirements', updated);
+                          }}
+                          aria-label={`Requirement point ${idx + 1}`}
+                          className="h-8 bg-background text-xs sm:text-sm"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          onClick={() => {
+                            const updated = form.key_requirements.filter(
+                              (_, i) => i !== idx
+                            );
+                            setField('key_requirements', updated);
+                          }}
+                          aria-label={`Remove requirement ${idx + 1}`}
+                          className="text-muted-foreground hover:text-destructive shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    ref={reqInputRef}
+                    id="job-req-add"
+                    value={reqDraft}
+                    onChange={(e) => setReqDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const parsed = parseRequirementText(reqDraft);
+                        if (parsed.length > 0) {
+                          setField('key_requirements', [
+                            ...(form.key_requirements || []),
+                            ...parsed,
+                          ]);
+                          setReqDraft('');
+                        }
+                      }
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text') || '';
+                      if (/\r?\n/.test(pasted)) {
+                        const parsed = parseRequirementText(pasted);
+                        if (parsed.length > 0) {
+                          e.preventDefault();
+                          setField('key_requirements', [
+                            ...(form.key_requirements || []),
+                            ...parsed,
+                          ]);
+                        }
+                      }
+                    }}
+                    placeholder="Add a point (e.g. 3+ yrs React) or paste multiple lines..."
+                    className="h-9 bg-background text-xs sm:text-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={!reqDraft.trim()}
+                    onClick={() => {
+                      const parsed = parseRequirementText(reqDraft);
+                      if (parsed.length > 0) {
+                        setField('key_requirements', [
+                          ...(form.key_requirements || []),
+                          ...parsed,
+                        ]);
+                        setReqDraft('');
+                        reqInputRef.current?.focus();
+                      }
+                    }}
+                    className="h-9 shrink-0 bg-background"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </Button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Save bullet points from the job portal so you can review them directly from Applications.
+                </p>
+              </section>
+
               {/* Notes */}
               <div className="space-y-1.5">
                 <Label htmlFor="job-notes">Notes</Label>
@@ -1067,7 +1213,7 @@ export function JobSheet({
                   rows={3}
                   value={form.notes}
                   onChange={(e) => setField('notes', e.target.value)}
-                  placeholder="Resume version, referral outreach notes, key requirements..."
+                  placeholder="Resume version, referral outreach notes, interview prep..."
                 />
               </div>
 
