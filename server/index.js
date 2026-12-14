@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import pool from './db/pool.js';
 import jobsRouter from './routes/jobs.js';
+import emailRouter from './routes/email.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +31,7 @@ app.get('/api/health', async (req, res) => {
 });
 
 app.use('/api/jobs', jobsRouter);
+app.use('/api/email', emailRouter);
 
 // 404 Handler for undefined routes
 app.use((req, res) => {

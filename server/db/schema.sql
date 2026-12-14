@@ -36,3 +36,31 @@ CREATE INDEX IF NOT EXISTS idx_jobs_priority ON jobs(priority);
 CREATE INDEX IF NOT EXISTS idx_jobs_company_type ON jobs(company_type);
 CREATE INDEX IF NOT EXISTS idx_jobs_date_applied ON jobs(date_applied);
 CREATE INDEX IF NOT EXISTS idx_jobs_deadline ON jobs(application_deadline);
+
+DROP TABLE IF EXISTS sent_emails CASCADE;
+DROP TABLE IF EXISTS email_settings CASCADE;
+
+CREATE TABLE email_settings (
+  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  gemini_api_key TEXT,
+  gemini_model VARCHAR(100) DEFAULT 'gemini-2.5-flash',
+  gmail_user VARCHAR(255),
+  gmail_app_password TEXT,
+  sender_name VARCHAR(255),
+  sender_profile TEXT,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE sent_emails (
+  id SERIAL PRIMARY KEY,
+  job_ref_id INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+  company VARCHAR(255),
+  role_title VARCHAR(255),
+  recipient_email VARCHAR(255) NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  message_id VARCHAR(255),
+  sent_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sent_emails_job_ref ON sent_emails(job_ref_id);
