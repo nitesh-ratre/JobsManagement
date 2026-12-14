@@ -39,11 +39,13 @@ async function seed() {
         city,
         company_type,
         role_title,
+        job_id,
         career_page_url,
         job_posting_url,
         source_referral,
         application_status,
         priority,
+        application_deadline,
         date_applied,
         last_followup,
         next_followup,
@@ -55,7 +57,7 @@ async function seed() {
         outcome,
         reapply_eligible_date,
         notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
     `;
 
     let inserted = 0;
@@ -65,11 +67,13 @@ async function seed() {
         item['City'] || item.city || null,
         item['Company Type'] || item.company_type || null,
         item['Role / Job Title'] || item.role_title || null,
+        item['Job ID'] || item.job_id || null,
         item['Career Page URL'] || item.career_page_url || null,
         item['Job Posting URL'] || item.job_posting_url || null,
         item['Source / Referral'] || item.source_referral || null,
         item['Application Status'] || item.application_status || 'To Apply',
         item['Priority'] || item.priority || 'Medium',
+        item['Last Date of Application'] || item.application_deadline || null,
         item['Date Applied'] || item.date_applied || null,
         item['Last Follow-up'] || item.last_followup || null,
         item['Next Follow-up'] || item.next_followup || null,

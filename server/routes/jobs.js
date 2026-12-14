@@ -28,6 +28,7 @@ router.get('/stats', async (req, res, next) => {
     `);
     const countByStatus = {
       'To Apply': 0,
+      'Looking for a Referral': 0,
       'Applied': 0,
       'In Progress': 0,
       'Rejected': 0,
@@ -149,6 +150,7 @@ router.get('/', async (req, res, next) => {
       queryStr += ` AND (
         company ILIKE ${p} OR
         role_title ILIKE ${p} OR
+        job_id ILIKE ${p} OR
         city ILIKE ${p} OR
         notes ILIKE ${p} OR
         source_referral ILIKE ${p} OR
@@ -158,8 +160,8 @@ router.get('/', async (req, res, next) => {
 
     // Supported sort columns
     const allowedSortFields = [
-      'id', 'company', 'city', 'company_type', 'role_title',
-      'application_status', 'priority', 'date_applied', 'created_at', 'updated_at'
+      'id', 'company', 'city', 'company_type', 'role_title', 'job_id',
+      'application_status', 'priority', 'application_deadline', 'date_applied', 'created_at', 'updated_at'
     ];
     let sortColumn = 'created_at';
     let sortDirection = 'DESC';
@@ -211,11 +213,13 @@ router.post('/', async (req, res, next) => {
       city = null,
       company_type = null,
       role_title = null,
+      job_id = null,
       career_page_url = null,
       job_posting_url = null,
       source_referral = null,
       application_status = 'To Apply',
       priority = 'Medium',
+      application_deadline = null,
       date_applied = null,
       last_followup = null,
       next_followup = null,
@@ -240,11 +244,13 @@ router.post('/', async (req, res, next) => {
         city,
         company_type,
         role_title,
+        job_id,
         career_page_url,
         job_posting_url,
         source_referral,
         application_status,
         priority,
+        application_deadline,
         date_applied,
         last_followup,
         next_followup,
@@ -256,7 +262,7 @@ router.post('/', async (req, res, next) => {
         outcome,
         reapply_eligible_date,
         notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
       RETURNING *
     `;
 
@@ -265,11 +271,13 @@ router.post('/', async (req, res, next) => {
       city,
       company_type,
       role_title,
+      job_id,
       career_page_url,
       job_posting_url,
       source_referral,
       application_status || 'To Apply',
       priority || 'Medium',
+      application_deadline,
       date_applied,
       last_followup,
       next_followup,
@@ -320,11 +328,13 @@ router.put('/:id', async (req, res, next) => {
       city = existing.city,
       company_type = existing.company_type,
       role_title = existing.role_title,
+      job_id = existing.job_id,
       career_page_url = existing.career_page_url,
       job_posting_url = existing.job_posting_url,
       source_referral = existing.source_referral,
       application_status = existing.application_status,
       priority = existing.priority,
+      application_deadline = existing.application_deadline,
       date_applied = existing.date_applied,
       last_followup = existing.last_followup,
       next_followup = existing.next_followup,
@@ -349,24 +359,26 @@ router.put('/:id', async (req, res, next) => {
         city = $2,
         company_type = $3,
         role_title = $4,
-        career_page_url = $5,
-        job_posting_url = $6,
-        source_referral = $7,
-        application_status = $8,
-        priority = $9,
-        date_applied = $10,
-        last_followup = $11,
-        next_followup = $12,
-        recruiter_contact = $13,
-        current_stage = $14,
-        interview_date = $15,
-        interview_time = $16,
-        interview_round = $17,
-        outcome = $18,
-        reapply_eligible_date = $19,
-        notes = $20,
+        job_id = $5,
+        career_page_url = $6,
+        job_posting_url = $7,
+        source_referral = $8,
+        application_status = $9,
+        priority = $10,
+        application_deadline = $11,
+        date_applied = $12,
+        last_followup = $13,
+        next_followup = $14,
+        recruiter_contact = $15,
+        current_stage = $16,
+        interview_date = $17,
+        interview_time = $18,
+        interview_round = $19,
+        outcome = $20,
+        reapply_eligible_date = $21,
+        notes = $22,
         updated_at = NOW()
-      WHERE id = $21
+      WHERE id = $23
       RETURNING *
     `;
 
@@ -375,11 +387,13 @@ router.put('/:id', async (req, res, next) => {
       city,
       company_type,
       role_title,
+      job_id,
       career_page_url,
       job_posting_url,
       source_referral,
       application_status,
       priority,
+      application_deadline,
       date_applied,
       last_followup,
       next_followup,

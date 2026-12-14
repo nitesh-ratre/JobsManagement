@@ -6,11 +6,13 @@ CREATE TABLE jobs (
   city VARCHAR(500),
   company_type VARCHAR(100),
   role_title VARCHAR(255),
+  job_id VARCHAR(120),
   career_page_url TEXT,
   job_posting_url TEXT,
   source_referral VARCHAR(255),
   application_status VARCHAR(50) DEFAULT 'To Apply',
   priority VARCHAR(20) DEFAULT 'Medium',
+  application_deadline DATE,
   date_applied DATE,
   last_followup DATE,
   next_followup DATE,
@@ -32,3 +34,4 @@ CREATE INDEX IF NOT EXISTS idx_jobs_company ON jobs(company);
 CREATE INDEX IF NOT EXISTS idx_jobs_priority ON jobs(priority);
 CREATE INDEX IF NOT EXISTS idx_jobs_company_type ON jobs(company_type);
 CREATE INDEX IF NOT EXISTS idx_jobs_date_applied ON jobs(date_applied);
+CREATE INDEX IF NOT EXISTS idx_jobs_deadline ON jobs(application_deadline);
