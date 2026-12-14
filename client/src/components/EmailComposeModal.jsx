@@ -33,6 +33,7 @@ import {
 import { useToast } from './ui/toast';
 import { EmailSettingsDialog } from './EmailSettingsDialog';
 import { SentHistoryList } from './SentHistoryList';
+import { AttachmentPicker } from './AttachmentPicker';
 import { getCompanyInitials, getJobs } from '../api/jobs';
 import {
   EMAIL_REGEX,
@@ -64,6 +65,7 @@ export function EmailComposeModal({
   const [to, setTo] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
+  const [attachments, setAttachments] = useState([]);
   const [updateFollowup, setUpdateFollowup] = useState(true);
 
   const [intent, setIntent] = useState('');
@@ -149,6 +151,7 @@ export function EmailComposeModal({
     setTo(getPreferredRecipientEmail(job));
     setSubject('');
     setBody('');
+    setAttachments([]);
     setUpdateFollowup(true);
 
     if (!Array.isArray(allJobs)) {
@@ -332,6 +335,11 @@ export function EmailComposeModal({
         company: activeJob?.company || null,
         roleTitle: activeJob?.role || activeJob?.role_title || null,
         updateFollowup: Boolean(activeJob?.id && updateFollowup),
+        attachments: attachments.map(({ filename, contentType, content }) => ({
+          filename,
+          contentType,
+          content,
+        })),
       });
 
       toast({
@@ -649,6 +657,13 @@ export function EmailComposeModal({
 
                 {/* Left Pane Footer Controls */}
                 <div className="border-t border-slate-100 bg-white px-5 sm:px-6 py-3.5 space-y-3 shrink-0">
+                  <AttachmentPicker
+                    attachments={attachments}
+                    onChange={setAttachments}
+                    disabled={sending}
+                    compact
+                  />
+
                   {activeJob?.id && (
                     <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
                       <input

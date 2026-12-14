@@ -4,6 +4,29 @@ import pool from '../db/pool.js';
 
 const router = Router();
 
+const MAX_ATTACHMENT_FILES = 10;
+const MAX_TOTAL_ATTACHMENT_BYTES = 15 * 1024 * 1024; // 15 MB total decoded (fits comfortably in Gmail SMTP 25 MB limit)
+
+let sentAttachmentsReady = false;
+async function ensureSentAttachmentColumn() {
+  if (sentAttachmentsReady) return;
+  await pool.query(`
+    ALTER TABLE sent_emails
+      ADD COLUMN IF NOT EXISTS attachments JSONB DEFAULT '[]'::jsonb
+  `);
+  sentAttachmentsReady = true;
+}
+
+ensureSentAttachmentColumn().catch((err) => {
+  console.error('Failed to auto-migrate sent_emails.attachments:', err.message);
+});
+
+const sanitizeFilename = (name = 'attachment') =>
+  String(name || 'attachment')
+    .replace(/[\r\n\t/\\]/g, '_')
+    .trim()
+    .slice(0, 180) || 'attachment';
+
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const ALLOWED_GEMINI_MODELS = [
   'gemini-3.5-flash-lite',
@@ -513,6 +536,7 @@ router.post('/ai-draft', async (req, res, next) => {
  */
 router.post('/send', async (req, res, next) => {
   try {
+    await ensureSentAttachmentColumn();
     const cfg = await getEffectiveSettings();
     if (!cfg.gmailUser || !cfg.gmailAppPassword) {
       return res.status(400).json({
@@ -529,6 +553,7 @@ router.post('/send', async (req, res, next) => {
       company = null,
       roleTitle = null,
       updateFollowup = true,
+      attachments = [],
     } = req.body || {};
 
     const recipient = String(to).trim();
@@ -545,6 +570,49 @@ router.post('/send', async (req, res, next) => {
       return res.status(400).json({ error: 'Email body cannot be empty.' });
     }
 
+    const rawAttachments = Array.isArray(attachments) ? attachments : [];
+    if (rawAttachments.length > MAX_ATTACHMENT_FILES) {
+      return res.status(400).json({
+        error: `Attach at most ${MAX_ATTACHMENT_FILES} files per email.`,
+      });
+    }
+
+    let totalDecodedBytes = 0;
+    const mailAttachments = [];
+    const attachmentMetadata = [];
+
+    for (const item of rawAttachments) {
+      if (!item || typeof item !== 'object') continue;
+      const filename = sanitizeFilename(item.filename || item.name);
+      const rawBase64 = String(item.content || '').replace(/^data:[^;]+;base64,/, '').trim();
+      if (!rawBase64) {
+        return res.status(400).json({
+          error: `Attachment "${filename}" is empty or unreadable.`,
+        });
+      }
+      const buffer = Buffer.from(rawBase64, 'base64');
+      totalDecodedBytes += buffer.length;
+      if (totalDecodedBytes > MAX_TOTAL_ATTACHMENT_BYTES) {
+        return res.status(400).json({
+          error: 'Total attachment size exceeds the 15 MB limit for Gmail delivery.',
+        });
+      }
+      const contentType =
+        typeof item.contentType === 'string' && item.contentType.trim()
+          ? item.contentType.trim()
+          : 'application/octet-stream';
+      mailAttachments.push({
+        filename,
+        content: buffer,
+        contentType,
+      });
+      attachmentMetadata.push({
+        filename,
+        size: buffer.length,
+        contentType,
+      });
+    }
+
     const transporter = createGmailTransporter(
       cfg.gmailUser,
       cfg.gmailAppPassword
@@ -553,17 +621,22 @@ router.post('/send', async (req, res, next) => {
       ? `"${cfg.senderName.replace(/"/g, '')}" <${cfg.gmailUser}>`
       : cfg.gmailUser;
 
-    const info = await transporter.sendMail({
+    const mailPayload = {
       from: fromHeader,
       to: recipient,
       subject: cleanSubject,
       text: cleanBody,
-    });
+    };
+    if (mailAttachments.length > 0) {
+      mailPayload.attachments = mailAttachments;
+    }
+
+    const info = await transporter.sendMail(mailPayload);
 
     const logRes = await pool.query(
       `INSERT INTO sent_emails (
-        job_ref_id, company, role_title, recipient_email, subject, body, message_id
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+        job_ref_id, company, role_title, recipient_email, subject, body, attachments, message_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
       RETURNING *`,
       [
         jobId || null,
@@ -572,6 +645,7 @@ router.post('/send', async (req, res, next) => {
         recipient,
         cleanSubject,
         cleanBody,
+        JSON.stringify(attachmentMetadata),
         info.messageId || null,
       ]
     );
@@ -609,6 +683,7 @@ router.post('/send', async (req, res, next) => {
  */
 router.get('/history', async (req, res, next) => {
   try {
+    await ensureSentAttachmentColumn();
     const { jobId } = req.query;
     const result = jobId
       ? await pool.query(

@@ -23,6 +23,7 @@ import { Skeleton } from './ui/skeleton';
 import { useToast } from './ui/toast';
 import { EmailSettingsDialog } from './EmailSettingsDialog';
 import { SentHistoryList } from './SentHistoryList';
+import { AttachmentPicker } from './AttachmentPicker';
 import {
   getJobs,
   getCompanyInitials,
@@ -77,6 +78,7 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
   const [generating, setGenerating] = useState(false);
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [attachments, setAttachments] = useState([]);
 
   const toInputRef = useRef(null);
   const subjectInputRef = useRef(null);
@@ -121,6 +123,7 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
     setRevisions([]);
     setActiveRevIndex(-1);
     setPromptInput('');
+    setAttachments([]);
 
     if (!jobObj) {
       setSelectedJobId('__none__');
@@ -373,6 +376,11 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
         company: activeJob?.company || null,
         roleTitle: activeJob?.role || activeJob?.role_title || null,
         updateFollowup: Boolean(activeJob?.id && updateFollowup),
+        attachments: attachments.map(({ filename, contentType, content }) => ({
+          filename,
+          contentType,
+          content,
+        })),
       });
 
       toast({
@@ -380,6 +388,7 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
         description: `Delivered to ${to.trim()}.`,
         variant: 'success',
       });
+      setAttachments([]);
 
       if (res?.sentEmail) {
         setAllHistory((prev) => [res.sentEmail, ...prev]);
@@ -721,8 +730,17 @@ export function OutreachWorkspace({ refreshKey = 0, onRefresh }) {
                 <p className="mt-1.5 text-xs text-red-600">{errors.body}</p>
               )}
 
+              <div className="pt-3 mt-2 border-t border-slate-100">
+                <AttachmentPicker
+                  attachments={attachments}
+                  onChange={setAttachments}
+                  disabled={sending}
+                  compact
+                />
+              </div>
+
               {activeJob?.id && (
-                <div className="pt-3 mt-2 border-t border-slate-100">
+                <div className="pt-2.5 mt-2 border-t border-slate-100">
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
                     <input
                       type="checkbox"

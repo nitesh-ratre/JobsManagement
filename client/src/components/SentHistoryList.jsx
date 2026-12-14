@@ -5,9 +5,13 @@ import {
   Copy,
   Check,
   RotateCcw,
+  Paperclip,
 } from 'lucide-react';
 import { formatDisplayDate } from '../api/jobs';
-import { formatRelativeEmailDate } from '../api/email';
+import {
+  formatRelativeEmailDate,
+  formatAttachmentSize,
+} from '../api/email';
 import { useToast } from './ui/toast';
 
 /**
@@ -112,6 +116,24 @@ export function SentHistoryList({
                 <div className="max-h-36 overflow-y-auto rounded-md border border-slate-200 bg-white p-2.5 text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">
                   {item.body}
                 </div>
+                {Array.isArray(item.attachments) && item.attachments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {item.attachments.map((att, aIdx) => (
+                      <span
+                        key={`${aIdx}-${att.filename}`}
+                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                      >
+                        <Paperclip className="h-3 w-3 text-slate-400" />
+                        <span className="truncate max-w-[140px]">{att.filename}</span>
+                        {att.size ? (
+                          <span className="text-slate-400 tabular-nums">
+                            ({formatAttachmentSize(att.size)})
+                          </span>
+                        ) : null}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center justify-end gap-1.5">
                   <button
                     type="button"

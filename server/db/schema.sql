@@ -61,6 +61,7 @@ CREATE TABLE sent_emails (
   recipient_email VARCHAR(255) NOT NULL,
   subject TEXT NOT NULL,
   body TEXT NOT NULL,
+  attachments JSONB DEFAULT '[]'::jsonb,
   message_id VARCHAR(255),
   sent_at TIMESTAMPTZ DEFAULT NOW()
 );

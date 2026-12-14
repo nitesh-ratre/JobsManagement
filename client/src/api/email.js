@@ -2,6 +2,33 @@ import dayjs from 'dayjs';
 import api, { formatDisplayDate } from './jobs';
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const MAX_ATTACHMENT_FILES = 10;
+export const MAX_TOTAL_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+
+export const formatAttachmentSize = (bytes = 0) => {
+  const b = Number(bytes) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${Math.round(b / 1024)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+export const readFileAsAttachment = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve({
+        id: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        filename: file.name,
+        size: file.size,
+        contentType: file.type || 'application/octet-stream',
+        content: base64,
+      });
+    };
+    reader.onerror = () => reject(new Error(`Failed to read file "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
 
 export const EMAIL_INTENTS = [
   'Referral Request',
