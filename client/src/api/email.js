@@ -2,19 +2,32 @@ import api from './jobs';
 
 export const EMAIL_INTENTS = [
   'Referral Request',
+  'Follow-up',
   'Cold Outreach',
-  'Application Follow-up',
   'Thank You',
-  'Custom',
 ];
 
 export const QUICK_REFINE_PROMPTS = [
-  { label: 'Shorter', prompt: 'Make this email noticeably shorter and punchier while keeping the key point.' },
-  { label: 'More formal', prompt: 'Adjust the tone to be slightly more formal and executive.' },
-  { label: 'Conversational', prompt: 'Make the tone warmer, natural, and conversational.' },
-  { label: 'Elaborate', prompt: 'Add a bit more helpful detail and context without rambling.' },
-  { label: 'Match requirements', prompt: 'Tie the pitch more directly to the listed key requirements for this role.' },
-  { label: 'Stronger CTA', prompt: 'End with a clearer, polite, low-friction call to action.' },
+  {
+    label: 'Shorter',
+    draftPrompt: 'Make this email noticeably shorter and punchier while keeping the core message.',
+    newPrompt: 'Write a short, punchy outreach email highlighting only the highest-impact points.',
+  },
+  {
+    label: 'More formal',
+    draftPrompt: 'Adjust the tone to be slightly more formal and executive.',
+    newPrompt: 'Write a polished, formal outreach email with an executive tone.',
+  },
+  {
+    label: 'Weave selected reqs',
+    draftPrompt: 'Tie the pitch directly to the selected key requirements for this role.',
+    newPrompt: 'Write a tailored outreach email weaving in the selected key requirements naturally.',
+  },
+  {
+    label: 'Stronger CTA',
+    draftPrompt: 'End with a clearer, polite, low-friction call to action.',
+    newPrompt: 'Write a crisp outreach email ending with a polite, low-friction call to action.',
+  },
 ];
 
 export const extractEmailAddress = (text = '') => {

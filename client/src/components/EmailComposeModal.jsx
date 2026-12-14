@@ -9,24 +9,20 @@ import {
   History,
   ChevronDown,
   ChevronRight,
-  RotateCcw,
+  ChevronLeft,
   Mail,
   AlertCircle,
-  Wand2,
+  X,
 } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
-  DialogHeader,
   DialogTitle,
 } from './ui/dialog';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
-import { Badge } from './ui/badge';
 import {
   Select,
   SelectContent,
@@ -49,11 +45,28 @@ import {
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const getCompanyMonogram = (company = '') => {
+  const words = String(company || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return '';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase();
+};
+
 const defaultIntentForJob = (job) => {
   const s = (job?.status || job?.application_status || '').toLowerCase();
   if (s.includes('referral')) return 'Referral Request';
-  if (s === 'applied' || s === 'in progress') return 'Application Follow-up';
+  if (s === 'applied' || s === 'in progress') return 'Follow-up';
   return 'Cold Outreach';
+};
+
+const extractRoleRequirements = (job) => {
+  if (!Array.isArray(job?.key_requirements)) return [];
+  return job.key_requirements
+    .map((item) => String(item || '').trim())
+    .filter(Boolean);
 };
 
 export function EmailComposeModal({
@@ -74,7 +87,8 @@ export function EmailComposeModal({
   const [body, setBody] = useState('');
   const [updateFollowup, setUpdateFollowup] = useState(true);
 
-  const [intent, setIntent] = useState('Cold Outreach');
+  const [intent, setIntent] = useState('');
+  const [selectedReqIndices, setSelectedReqIndices] = useState([]);
   const [promptInput, setPromptInput] = useState('');
   const [revisions, setRevisions] = useState([]);
   const [activeRevIndex, setActiveRevIndex] = useState(-1);
@@ -87,6 +101,7 @@ export function EmailComposeModal({
   const [generating, setGenerating] = useState(false);
   const [sending, setSending] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [aiError, setAiError] = useState('');
   const [errors, setErrors] = useState({});
 
   const promptInputRef = useRef(null);
@@ -112,6 +127,17 @@ export function EmailComposeModal({
     return null;
   }, [job, selectedJobId, knownJobs]);
 
+  const roleRequirements = useMemo(
+    () => extractRoleRequirements(activeJob),
+    [activeJob]
+  );
+
+  const selectedRequirements = useMemo(
+    () =>
+      roleRequirements.filter((_, idx) => selectedReqIndices.includes(idx)),
+    [roleRequirements, selectedReqIndices]
+  );
+
   const refreshSettingsAndHistory = async (targetJobId) => {
     try {
       const [cfg, hist] = await Promise.all([
@@ -128,6 +154,7 @@ export function EmailComposeModal({
   useEffect(() => {
     if (!open) return;
     setErrors({});
+    setAiError('');
     setCopied(false);
     setPromptInput('');
     setRevisions([]);
@@ -136,7 +163,10 @@ export function EmailComposeModal({
 
     const initialId = job?.id ? String(job.id) : '__none__';
     setSelectedJobId(initialId);
-    setIntent(defaultIntentForJob(job));
+    setIntent(job ? defaultIntentForJob(job) : '');
+    setSelectedReqIndices(
+      extractRoleRequirements(job).map((_, idx) => idx)
+    );
     setTo(extractEmailAddress(job?.contact_person || job?.recruiter_contact || ''));
     setSubject('');
     setBody('');
@@ -159,6 +189,9 @@ export function EmailComposeModal({
         : knownJobs.find((j) => String(j.id) === String(nextId)) || null;
     if (found) {
       setIntent(defaultIntentForJob(found));
+      setSelectedReqIndices(
+        extractRoleRequirements(found).map((_, idx) => idx)
+      );
       const foundEmail = extractEmailAddress(
         found.contact_person || found.recruiter_contact || ''
       );
@@ -167,10 +200,32 @@ export function EmailComposeModal({
         .then((h) => setHistoryItems(Array.isArray(h) ? h : []))
         .catch(() => {});
     } else {
+      setSelectedReqIndices([]);
+      setIntent('');
       getEmailHistory(null)
         .then((h) => setHistoryItems(Array.isArray(h) ? h : []))
         .catch(() => {});
     }
+  };
+
+  const toggleRequirement = (idx) => {
+    setSelectedReqIndices((prev) =>
+      prev.includes(idx)
+        ? prev.filter((item) => item !== idx)
+        : [...prev, idx].sort((a, b) => a - b)
+    );
+  };
+
+  const selectAllRequirements = () => {
+    setSelectedReqIndices(roleRequirements.map((_, idx) => idx));
+  };
+
+  const clearAllRequirements = () => {
+    setSelectedReqIndices([]);
+  };
+
+  const toggleIntent = (item) => {
+    setIntent((prev) => (prev === item ? '' : item));
   };
 
   const hasDraft = Boolean(body.trim());
@@ -184,6 +239,7 @@ export function EmailComposeModal({
     }
 
     try {
+      setAiError('');
       setGenerating(true);
       const res = await generateAiEmailDraft({
         jobId: activeJob?.id || null,
@@ -198,11 +254,11 @@ export function EmailComposeModal({
               career_page_url: activeJob.career_page_url,
               recruiter_contact:
                 activeJob.contact_person || activeJob.recruiter_contact,
-              key_requirements: activeJob.key_requirements || [],
+              key_requirements: selectedRequirements,
               notes: activeJob.notes,
             }
           : {},
-        intent,
+        intent: intent || '',
         prompt: instruction,
         currentSubject: subject,
         currentBody: body,
@@ -219,10 +275,11 @@ export function EmailComposeModal({
         body: undefined,
       }));
 
+      const fallbackSummary = intent ? `${intent} draft` : 'Generated draft';
       const entry = {
         id: `${Date.now()}`,
-        prompt: instruction || `${intent} draft`,
-        summary: res.summary || 'Updated draft',
+        prompt: instruction || fallbackSummary,
+        summary: res.summary || fallbackSummary,
         subject: nextSubject,
         body: nextBody,
       };
@@ -238,6 +295,7 @@ export function EmailComposeModal({
       const msg =
         err.response?.data?.error ||
         'Could not generate draft. Check your Gemini API key in Settings.';
+      setAiError(msg);
       toast({
         title: 'Gemini AI unavailable',
         description: msg,
@@ -333,513 +391,664 @@ export function EmailComposeModal({
     }
   };
 
-  const reqCount = Array.isArray(activeJob?.key_requirements)
-    ? activeJob.key_requirements.length
-    : 0;
+  const companyMonogram = activeJob ? getCompanyMonogram(activeJob.company) : '';
+  const activeRoleTitle = activeJob?.role || activeJob?.role_title || '';
+  const activeRevision =
+    activeRevIndex >= 0 && activeRevIndex < revisions.length
+      ? revisions[activeRevIndex]
+      : null;
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-5xl max-h-[92vh] flex flex-col p-0 overflow-hidden">
-          <DialogHeader className="border-b bg-zinc-50/70 px-6 py-4 pr-12">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <DialogTitle className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-primary shrink-0" />
-                  <span>
-                    {activeJob
-                      ? `Email ${activeJob.company}`
-                      : 'Compose Outreach Email'}
-                  </span>
-                </DialogTitle>
-                <DialogDescription className="truncate">
-                  {activeJob
-                    ? [
-                        activeJob.role || activeJob.role_title,
-                        activeJob.job_id ? `#${activeJob.job_id}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || 'Draft with Gemini AI and send via Gmail SMTP'
-                    : 'Draft with Gemini AI iteratively and send directly via Gmail SMTP.'}
-                </DialogDescription>
-              </div>
+        <DialogContent className="sm:max-w-[1060px] max-h-[92vh] flex flex-col p-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl">
+          {/* Top Modal Studio Header */}
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-3.5 pr-14 sm:px-6 sm:pr-14">
+            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+              {companyMonogram ? (
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-900 text-[11px] font-semibold tracking-wide text-white">
+                  {companyMonogram}
+                </div>
+              ) : (
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 border border-indigo-200/80">
+                  <Mail className="h-3.5 w-3.5" />
+                </div>
+              )}
 
+              <DialogTitle className="text-[15px] font-semibold text-slate-900 truncate max-w-[420px] sm:max-w-none">
+                {activeJob
+                  ? `Email ${activeJob.company}${
+                      activeRoleTitle ? ` — ${activeRoleTitle}` : ''
+                    }`
+                  : 'Compose Outreach Email'}
+              </DialogTitle>
+
+              <DialogDescription className="sr-only">
+                Draft outreach emails iteratively with Gemini AI using selected key requirements and send directly via Gmail SMTP.
+              </DialogDescription>
+
+              {activeJob?.job_id && (
+                <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700">
+                  #{activeJob.job_id}
+                </span>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                title="Open Email & Gemini AI Settings"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  settings?.gmailConfigured
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/70'
+                    : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100/70'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    settings?.gmailConfigured ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                />
+                {settings?.gmailConfigured ? 'SMTP Ready' : 'Setup SMTP'}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {revisions.length > 0 && (
+                <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums">
+                  Draft v{activeRevIndex + 1} of {revisions.length}
+                </span>
+              )}
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
+                variant="ghost"
+                size="icon-sm"
                 onClick={() => setSettingsOpen(true)}
-                className="h-8 text-xs bg-background shrink-0"
+                aria-label="Email and Gemini AI Settings"
+                title="Email & Gemini AI Settings"
+                className="h-7 w-7 text-slate-500 hover:text-slate-900"
               >
                 <Settings className="h-3.5 w-3.5" />
-                Email & AI Settings
               </Button>
             </div>
-          </DialogHeader>
+          </header>
 
+          {/* Split Body: Left Composer + Right AI Copilot */}
           <form
             noValidate
             onSubmit={handleSend}
             className="flex flex-1 flex-col overflow-hidden"
           >
-            <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x">
-              {/* Left: Compose Fields */}
-              <div className="lg:col-span-7 p-5 sm:p-6 space-y-4 flex flex-col">
-                {/* Optional Role Context Picker when opened without a locked job */}
-                {!job && knownJobs.length > 0 && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="compose-role-select">
-                      Target Application (optional context)
-                    </Label>
-                    <Select
-                      value={selectedJobId || '__none__'}
-                      onValueChange={handleSelectRole}
-                    >
-                      <SelectTrigger id="compose-role-select">
-                        <SelectValue placeholder="Choose a tracked company / role" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">
-                          General / Custom Company
-                        </SelectItem>
-                        {knownJobs.map((j) => (
-                          <SelectItem key={j.id} value={String(j.id)}>
-                            {j.company}
-                            {j.role ? ` — ${j.role}` : ''}
-                            {j.job_id ? ` (#${j.job_id})` : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                {/* From status bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-zinc-50/70 px-3 py-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-medium text-muted-foreground">
-                      From:
-                    </span>
-                    {settings?.gmailConfigured ? (
-                      <span className="font-medium text-foreground truncate">
-                        {settings.senderName
-                          ? `${settings.senderName} <${settings.gmailUser}>`
-                          : settings.gmailUser}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-amber-800">
-                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                        Gmail SMTP not configured yet
-                      </span>
-                    )}
-                  </div>
-                  {!settings?.gmailConfigured && (
-                    <button
-                      type="button"
-                      onClick={() => setSettingsOpen(true)}
-                      className="font-semibold text-primary hover:underline shrink-0"
-                    >
-                      Configure Gmail
-                    </button>
-                  )}
-                </div>
-
-                {/* To */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor="compose-to">
-                      To <span className="text-destructive">*</span>
-                    </Label>
-                    {(activeJob?.contact_person || activeJob?.recruiter_contact) && (
-                      <span className="text-[11px] text-muted-foreground truncate max-w-[240px]">
-                        Contact:{' '}
-                        {activeJob.contact_person || activeJob.recruiter_contact}
-                      </span>
-                    )}
-                  </div>
-                  <Input
-                    ref={toInputRef}
-                    id="compose-to"
-                    type="email"
-                    value={to}
-                    onChange={(e) => {
-                      setTo(e.target.value);
-                      if (errors.to) setErrors((p) => ({ ...p, to: undefined }));
-                    }}
-                    placeholder="recruiter@company.com"
-                    aria-invalid={Boolean(errors.to)}
-                  />
-                  {errors.to && (
-                    <p className="text-xs text-destructive">{errors.to}</p>
-                  )}
-                </div>
-
-                {/* Subject */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="compose-subject">
-                    Subject <span className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    ref={subjectInputRef}
-                    id="compose-subject"
-                    value={subject}
-                    onChange={(e) => {
-                      setSubject(e.target.value);
-                      if (errors.subject) {
-                        setErrors((p) => ({ ...p, subject: undefined }));
-                      }
-                    }}
-                    placeholder="Application for Frontend Developer — ..."
-                    aria-invalid={Boolean(errors.subject)}
-                  />
-                  {errors.subject && (
-                    <p className="text-xs text-destructive">{errors.subject}</p>
-                  )}
-                </div>
-
-                {/* Body */}
-                <div className="space-y-1.5 flex-1 flex flex-col">
-                  <Label htmlFor="compose-body">
-                    Message <span className="text-destructive">*</span>
-                  </Label>
-                  <Textarea
-                    ref={bodyInputRef}
-                    id="compose-body"
-                    rows={10}
-                    value={body}
-                    onChange={(e) => {
-                      setBody(e.target.value);
-                      if (errors.body) {
-                        setErrors((p) => ({ ...p, body: undefined }));
-                      }
-                    }}
-                    placeholder="Write your message or use Gemini AI on the right to draft and refine iteratively..."
-                    className="flex-1 min-h-[210px] leading-relaxed"
-                    aria-invalid={Boolean(errors.body)}
-                  />
-                  {errors.body && (
-                    <p className="text-xs text-destructive">{errors.body}</p>
-                  )}
-                </div>
-
-                {activeJob?.id && (
-                  <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={updateFollowup}
-                      onChange={(e) => setUpdateFollowup(e.target.checked)}
-                      className="h-3.5 w-3.5 rounded border-input accent-primary"
-                    />
-                    <span>
-                      Update Last Follow-up date on {activeJob.company} after sending
-                    </span>
-                  </label>
-                )}
-
-                {/* Sent Email History */}
-                {historyItems.length > 0 && (
-                  <div className="border-t pt-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowHistory((v) => !v)}
-                      aria-expanded={showHistory}
-                      className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <History className="h-3.5 w-3.5" />
-                        Sent History ({historyItems.length})
-                      </span>
-                      {showHistory ? (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                    {showHistory && (
-                      <div className="mt-2.5 max-h-36 overflow-y-auto divide-y rounded-lg border bg-zinc-50/50">
-                        {historyItems.map((item) => (
-                          <div key={item.id} className="px-3 py-2 text-xs space-y-0.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium text-foreground truncate">
-                                {item.subject}
-                              </span>
-                              <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
-                                {formatDisplayDate(item.sent_at)}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-muted-foreground truncate">
-                              To: {item.recipient_email}
-                            </div>
-                          </div>
-                        ))}
+            <div className="flex-1 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+              {/* LEFT PANE (~58% / col-span-7): Distraction-Free Gmail Composer */}
+              <div className="lg:col-span-7 flex flex-col bg-white lg:overflow-hidden">
+                <div className="flex-1 flex flex-col lg:overflow-y-auto">
+                  {/* Optional Role Context Picker when opened without a locked job */}
+                  {!job && knownJobs.length > 0 && (
+                    <div className="flex items-center gap-3 border-b border-slate-100 px-5 sm:px-6 py-2.5">
+                      <label
+                        htmlFor="compose-role-select"
+                        className="w-14 shrink-0 text-xs font-medium text-slate-500"
+                      >
+                        Role
+                      </label>
+                      <div className="flex-1 min-w-0">
+                        <Select
+                          value={selectedJobId || '__none__'}
+                          onValueChange={handleSelectRole}
+                        >
+                          <SelectTrigger
+                            id="compose-role-select"
+                            className="h-8 border-slate-200 bg-slate-50/70 text-xs sm:text-sm"
+                          >
+                            <SelectValue placeholder="Choose a tracked company / role" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__">
+                              General / Custom Company
+                            </SelectItem>
+                            {knownJobs.map((j) => (
+                              <SelectItem key={j.id} value={String(j.id)}>
+                                {j.company}
+                                {j.role ? ` — ${j.role}` : ''}
+                                {j.job_id ? ` (#${j.job_id})` : ''}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
+                    </div>
+                  )}
+
+                  {/* From row */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 sm:px-6 py-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="w-14 shrink-0 text-xs font-medium text-slate-500">
+                        From
+                      </span>
+                      {settings?.gmailConfigured ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-800 truncate">
+                          <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                          <span className="truncate">
+                            {settings.senderName
+                              ? `${settings.senderName} <${settings.gmailUser}>`
+                              : settings.gmailUser}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-800">
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          Gmail SMTP not configured
+                        </span>
+                      )}
+                    </div>
+                    {!settings?.gmailConfigured && (
+                      <button
+                        type="button"
+                        onClick={() => setSettingsOpen(true)}
+                        className="text-xs font-semibold text-indigo-600 hover:underline shrink-0"
+                      >
+                        Configure Gmail
+                      </button>
                     )}
                   </div>
-                )}
-              </div>
 
-              {/* Right: Gemini AI Iterative Compose Assistant */}
-              <aside className="lg:col-span-5 bg-purple-50/25 p-5 sm:p-6 space-y-4 flex flex-col">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-100 text-purple-700">
-                      <Sparkles className="h-4 w-4" />
+                  {/* To row */}
+                  <div className="border-b border-slate-100 px-5 sm:px-6 py-2">
+                    <div className="flex items-center gap-3">
+                      <label
+                        htmlFor="compose-to"
+                        className="w-14 shrink-0 text-xs font-medium text-slate-500"
+                      >
+                        To
+                      </label>
+                      <Input
+                        ref={toInputRef}
+                        id="compose-to"
+                        type="email"
+                        value={to}
+                        onChange={(e) => {
+                          setTo(e.target.value);
+                          if (errors.to) setErrors((p) => ({ ...p, to: undefined }));
+                        }}
+                        placeholder="recruiter@company.com"
+                        aria-invalid={Boolean(errors.to)}
+                        className="h-8 flex-1 border-0 bg-transparent px-0 text-sm text-slate-900 shadow-none placeholder:text-slate-400 focus-visible:ring-0"
+                      />
+                      {(activeJob?.contact_person || activeJob?.recruiter_contact) && (
+                        <span className="hidden sm:inline-block shrink-0 max-w-[180px] truncate rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
+                          {activeJob.contact_person || activeJob.recruiter_contact}
+                        </span>
+                      )}
                     </div>
-                    <div>
-                      <h2 className="text-sm font-semibold leading-none">
-                        Help me write
-                      </h2>
-                      <p className="mt-0.5 text-[11px] font-normal text-muted-foreground">
-                        Gemini iterative drafting
+                    {errors.to && (
+                      <p className="mt-1 pl-[68px] text-xs text-red-600">
+                        {errors.to}
                       </p>
-                    </div>
+                    )}
                   </div>
-                  {settings?.geminiModel && (
-                    <Badge variant="referral" className="text-[10px]">
-                      {settings.geminiModel}
-                    </Badge>
+
+                  {/* Subject row */}
+                  <div className="border-b border-slate-100 px-5 sm:px-6 py-2">
+                    <div className="flex items-center gap-3">
+                      <label
+                        htmlFor="compose-subject"
+                        className="w-14 shrink-0 text-xs font-medium text-slate-500"
+                      >
+                        Subject
+                      </label>
+                      <Input
+                        ref={subjectInputRef}
+                        id="compose-subject"
+                        value={subject}
+                        onChange={(e) => {
+                          setSubject(e.target.value);
+                          if (errors.subject) {
+                            setErrors((p) => ({ ...p, subject: undefined }));
+                          }
+                        }}
+                        placeholder="Application / Outreach subject line..."
+                        aria-invalid={Boolean(errors.subject)}
+                        className="h-8 flex-1 border-0 bg-transparent px-0 text-sm font-medium text-slate-900 shadow-none placeholder:text-slate-400 focus-visible:ring-0"
+                      />
+                    </div>
+                    {errors.subject && (
+                      <p className="mt-1 pl-[68px] text-xs text-red-600">
+                        {errors.subject}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Message Prose Area (distraction-free, no toolbar clutter) */}
+                  <div className="flex-1 flex flex-col px-5 sm:px-6 pt-4 pb-3 min-h-[230px]">
+                    <label htmlFor="compose-body" className="sr-only">
+                      Email Message Body
+                    </label>
+                    <Textarea
+                      ref={bodyInputRef}
+                      id="compose-body"
+                      rows={11}
+                      value={body}
+                      onChange={(e) => {
+                        setBody(e.target.value);
+                        if (errors.body) {
+                          setErrors((p) => ({ ...p, body: undefined }));
+                        }
+                      }}
+                      placeholder="Write your message here or select key requirements on the right and click Help me write..."
+                      aria-invalid={Boolean(errors.body)}
+                      className="flex-1 min-h-[210px] resize-none border-0 bg-transparent p-0 text-[14px] leading-[1.65] text-slate-800 shadow-none placeholder:text-slate-400 focus-visible:ring-0"
+                    />
+                    {errors.body && (
+                      <p className="mt-1.5 text-xs text-red-600">{errors.body}</p>
+                    )}
+                  </div>
+
+                  {/* Sent History Accordion */}
+                  {historyItems.length > 0 && (
+                    <div className="border-t border-slate-100 px-5 sm:px-6 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowHistory((v) => !v)}
+                        aria-expanded={showHistory}
+                        className="flex w-full items-center justify-between text-xs font-medium text-slate-600 hover:text-slate-900"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <History className="h-3.5 w-3.5" />
+                          Sent History ({historyItems.length})
+                        </span>
+                        {showHistory ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      {showHistory && (
+                        <div className="mt-2 max-h-32 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/70">
+                          {historyItems.map((item) => (
+                            <div key={item.id} className="px-3 py-2 text-xs space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-medium text-slate-900 truncate">
+                                  {item.subject}
+                                </span>
+                                <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                                  {formatDisplayDate(item.sent_at)}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-600 truncate">
+                                To: {item.recipient_email}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 
-                {!settings?.geminiConfigured && (
-                  <div className="rounded-xl border border-purple-200 bg-purple-50/80 p-3.5 space-y-2">
-                    <p className="text-xs text-purple-950">
-                      Add your Gemini API key to generate tailored drafts and refine them iteratively.
-                    </p>
+                {/* Left Pane Footer Controls */}
+                <div className="border-t border-slate-100 bg-white px-5 sm:px-6 py-3.5 space-y-3 shrink-0">
+                  {activeJob?.id && (
+                    <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={updateFollowup}
+                        onChange={(e) => setUpdateFollowup(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 accent-indigo-600"
+                      />
+                      <span>Update Last Follow-up date on send</span>
+                    </label>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setSettingsOpen(true)}
-                      className="h-7 bg-white text-xs border-purple-200 text-purple-900 hover:bg-purple-100/50"
+                      onClick={handleCopyEmail}
+                      disabled={!body.trim() && !subject.trim()}
+                      className="h-9 border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                     >
-                      <Settings className="h-3 w-3" />
-                      Add Gemini API Key
-                    </Button>
-                  </div>
-                )}
-
-                {/* Context summary pills */}
-                <div className="flex flex-wrap gap-1.5">
-                  {activeJob ? (
-                    <>
-                      <Badge variant="outline" className="bg-background">
-                        {activeJob.company}
-                      </Badge>
-                      {(activeJob.role || activeJob.role_title) && (
-                        <Badge variant="outline" className="bg-background">
-                          {activeJob.role || activeJob.role_title}
-                        </Badge>
-                      )}
-                      {activeJob.job_id && (
-                        <Badge variant="outline" className="bg-background font-mono">
-                          #{activeJob.job_id}
-                        </Badge>
-                      )}
-                      {reqCount > 0 && (
-                        <Badge variant="outline" className="bg-background">
-                          {reqCount} {reqCount === 1 ? 'requirement' : 'requirements'}
-                        </Badge>
-                      )}
-                    </>
-                  ) : (
-                    <Badge variant="outline" className="bg-background">
-                      General outreach
-                    </Badge>
-                  )}
-                  {settings?.senderProfile && (
-                    <Badge variant="success">Profile loaded</Badge>
-                  )}
-                </div>
-
-                {/* Email Intent Pills */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Email Type</Label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {EMAIL_INTENTS.map((item) => {
-                      const active = intent === item;
-                      return (
-                        <button
-                          key={item}
-                          type="button"
-                          onClick={() => setIntent(item)}
-                          className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
-                            active
-                              ? 'border-purple-300 bg-purple-100 text-purple-950'
-                              : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                          }`}
-                        >
-                          {item}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Iterative Prompt Input */}
-                <div className="space-y-2 rounded-xl border bg-background p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-                  <Label htmlFor="ai-prompt-input" className="text-xs">
-                    {hasDraft
-                      ? 'Refine this draft (iterative prompt)'
-                      : 'Tell Gemini what to write'}
-                  </Label>
-                  <Textarea
-                    ref={promptInputRef}
-                    id="ai-prompt-input"
-                    rows={3}
-                    value={promptInput}
-                    onChange={(e) => setPromptInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        runAiPrompt();
-                      }
-                    }}
-                    placeholder={
-                      hasDraft
-                        ? 'e.g. Mention my 3 years with React & TypeScript and make the opening punchier...'
-                        : 'e.g. Write a crisp referral request referencing the key requirements...'
-                    }
-                    className="text-xs sm:text-sm"
-                  />
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-muted-foreground">
-                      Press Enter to {hasDraft ? 'refine' : 'generate'}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={generating}
-                      onClick={() => runAiPrompt()}
-                      className="h-8 bg-purple-700 hover:bg-purple-800 text-white"
-                    >
-                      {generating ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      {copied ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
                       ) : (
-                        <Wand2 className="h-3.5 w-3.5" />
+                        <Copy className="h-3.5 w-3.5" />
                       )}
-                      {generating
-                        ? 'Drafting...'
-                        : hasDraft
-                        ? 'Refine Draft'
-                        : 'Generate Draft'}
+                      {copied ? 'Copied' : 'Copy Email'}
                     </Button>
+
+                    <div className="flex items-center gap-2 ml-auto">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onOpenChange(false)}
+                        disabled={sending}
+                        className="h-9 border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={sending || !settings?.gmailConfigured}
+                        title={
+                          !settings?.gmailConfigured
+                            ? 'Configure Gmail SMTP in Email & AI Settings first'
+                            : 'Send email via Gmail SMTP'
+                        }
+                        className="h-9 bg-indigo-600 hover:bg-indigo-700 text-white px-4 shadow-sm"
+                      >
+                        {sending ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Send className="h-3.5 w-3.5" />
+                        )}
+                        {sending ? 'Sending...' : 'Send via Gmail'}
+                      </Button>
+                    </div>
                   </div>
                 </div>
+              </div>
 
-                {/* Quick Refine Chips (shown whenever a draft exists) */}
-                {hasDraft && (
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Quick refinements</Label>
+              {/* RIGHT PANE (~42% / col-span-5): Structured "Help me write" AI Copilot Rail */}
+              <aside className="lg:col-span-5 bg-slate-50/90 flex flex-col lg:overflow-hidden">
+                <div className="flex-1 flex flex-col p-5 space-y-4 lg:overflow-y-auto">
+                  {/* Copilot Header */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-indigo-600 shrink-0" />
+                      <h2 className="text-sm font-semibold text-slate-900">
+                        Help me write
+                      </h2>
+                    </div>
+                    {settings?.geminiModel && (
+                      <span className="inline-flex items-center rounded-full border border-indigo-200/80 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
+                        {settings.geminiModel}
+                      </span>
+                    )}
+                  </div>
+
+                  {!settings?.geminiConfigured && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2">
+                      <p className="text-xs text-slate-800">
+                        Add your Gemini API key to draft and refine tailored outreach emails.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setSettingsOpen(true)}
+                        className="h-7 bg-white text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                      >
+                        <Settings className="h-3 w-3" />
+                        Add Gemini API Key
+                      </Button>
+                    </div>
+                  )}
+
+                  {/* Section 1: Selectable Key Requirements Checklist Cards */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800">
+                        Key Requirements
+                      </span>
+                      {roleRequirements.length > 0 && (
+                        <div className="flex items-center gap-1.5 text-[11px] tabular-nums">
+                          <span className="text-slate-600">
+                            {selectedReqIndices.length} of {roleRequirements.length} selected
+                          </span>
+                          <span className="text-slate-300">·</span>
+                          <button
+                            type="button"
+                            onClick={selectAllRequirements}
+                            className="font-medium text-indigo-600 hover:underline"
+                          >
+                            All
+                          </button>
+                          <span className="text-slate-300">/</span>
+                          <button
+                            type="button"
+                            onClick={clearAllRequirements}
+                            className="font-medium text-indigo-600 hover:underline"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {roleRequirements.length > 0 ? (
+                      <div className="max-h-[172px] overflow-y-auto space-y-1.5 pr-0.5">
+                        {roleRequirements.map((reqText, idx) => {
+                          const checked = selectedReqIndices.includes(idx);
+                          return (
+                            <button
+                              key={`${idx}-${reqText.slice(0, 24)}`}
+                              type="button"
+                              role="checkbox"
+                              aria-checked={checked}
+                              onClick={() => toggleRequirement(idx)}
+                              className={`flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                                checked
+                                  ? 'border-indigo-200 bg-indigo-50/85 text-slate-900'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900'
+                              }`}
+                            >
+                              <span
+                                className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                                  checked
+                                    ? 'border-indigo-600 bg-indigo-600 text-white'
+                                    : 'border-slate-300 bg-white'
+                                }`}
+                              >
+                                {checked && <Check className="h-3 w-3 stroke-[2.5]" />}
+                              </span>
+                              <span className="leading-snug">{reqText}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-dashed border-slate-200 bg-white/80 px-3 py-2.5 text-xs text-slate-600">
+                        {activeJob
+                          ? 'No key requirements saved for this role yet. You can guide Gemini directly below.'
+                          : 'Pick a tracked role on the left to load its saved key requirements.'}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Section 2: Toggleable (Select / Unselect) Email Type Pills */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800">
+                        Email Type
+                      </span>
+                      <span className="text-[11px] text-slate-600">
+                        {intent
+                          ? 'Click again to unselect'
+                          : 'Optional · none selected'}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {EMAIL_INTENTS.map((item) => {
+                        const active = intent === item;
+                        return (
+                          <button
+                            key={item}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleIntent(item)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                              active
+                                ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900'
+                            }`}
+                          >
+                            <span>{item}</span>
+                            {active && <X className="h-3 w-3 text-indigo-600" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {aiError && (
+                    <div
+                      role="alert"
+                      className="flex items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50/90 px-3 py-2 text-xs text-red-800"
+                    >
+                      <span className="leading-snug">{aiError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setAiError('')}
+                        aria-label="Dismiss Gemini error"
+                        className="shrink-0 text-red-600 hover:text-red-900"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Section 3: Iterative Prompt Box & Quick Chips */}
+                  <div className="space-y-2">
+                    <div className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm focus-within:border-indigo-300 focus-within:ring-2 focus-within:ring-indigo-500/15 transition-all">
+                      <label htmlFor="ai-prompt-input" className="sr-only">
+                        Iterative Gemini prompt instruction
+                      </label>
+                      <Textarea
+                        ref={promptInputRef}
+                        id="ai-prompt-input"
+                        rows={3}
+                        value={promptInput}
+                        onChange={(e) => setPromptInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            runAiPrompt();
+                          }
+                        }}
+                        placeholder={
+                          hasDraft
+                            ? 'Make it punchier and emphasize selected requirements...'
+                            : 'Describe what to write (or leave blank and click sparkle to generate)...'
+                        }
+                        className="min-h-[68px] resize-none border-0 bg-transparent p-1 text-xs sm:text-[13px] text-slate-800 shadow-none placeholder:text-slate-400 focus-visible:ring-0"
+                      />
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="pl-1 text-[11px] text-slate-500">
+                          {generating
+                            ? 'Drafting with Gemini...'
+                            : hasDraft
+                            ? 'Enter to refine draft'
+                            : 'Enter to generate draft'}
+                        </span>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          disabled={generating}
+                          onClick={() => runAiPrompt()}
+                          aria-label={hasDraft ? 'Refine draft with Gemini' : 'Generate draft with Gemini'}
+                          title={hasDraft ? 'Refine draft' : 'Generate draft'}
+                          className="h-8 w-8 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+                        >
+                          {generating ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-4 w-4" />
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+
                     <div className="flex flex-wrap gap-1.5">
                       {QUICK_REFINE_PROMPTS.map((chip) => (
                         <button
                           key={chip.label}
                           type="button"
                           disabled={generating}
-                          onClick={() => runAiPrompt(chip.prompt)}
-                          className="rounded-full border border-purple-200 bg-background px-2.5 py-1 text-[11px] font-medium text-purple-900 transition-colors hover:bg-purple-100/70 disabled:opacity-50"
+                          onClick={() => {
+                            let targetPrompt = hasDraft
+                              ? chip.draftPrompt
+                              : chip.newPrompt;
+                            if (
+                              chip.label === 'Weave selected reqs' &&
+                              selectedRequirements.length > 0
+                            ) {
+                              targetPrompt = `${targetPrompt} Focus specifically on: ${selectedRequirements.join(
+                                '; '
+                              )}.`;
+                            }
+                            runAiPrompt(targetPrompt);
+                          }}
+                          className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-indigo-200 hover:bg-indigo-50/70 hover:text-indigo-700 disabled:opacity-50"
                         >
                           {chip.label}
                         </button>
                       ))}
                     </div>
                   </div>
-                )}
+                </div>
 
-                {/* Iterative Revision History */}
-                {revisions.length > 0 && (
-                  <div className="space-y-2 border-t pt-3">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <RotateCcw className="h-3.5 w-3.5 text-purple-700" />
-                        Draft Versions
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {revisions.map((rev, idx) => (
-                          <button
-                            key={rev.id}
-                            type="button"
-                            onClick={() => applyRevision(idx)}
-                            className={`rounded px-2 py-0.5 text-[11px] font-semibold tabular-nums transition-colors ${
-                              activeRevIndex === idx
-                                ? 'bg-purple-700 text-white'
-                                : 'border bg-background text-muted-foreground hover:text-foreground'
-                            }`}
-                          >
-                            v{idx + 1}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="max-h-28 overflow-y-auto space-y-1 text-[11px] text-muted-foreground">
-                      {revisions.map((rev, idx) => (
+                {/* Section 4: Compact Bottom Draft History Stepper */}
+                <div className="border-t border-slate-200/80 bg-slate-50 px-5 py-3 shrink-0">
+                  {revisions.length > 0 ? (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1">
                         <button
-                          key={rev.id}
                           type="button"
-                          onClick={() => applyRevision(idx)}
-                          className={`block w-full text-left rounded px-2 py-1 truncate transition-colors ${
-                            activeRevIndex === idx
-                              ? 'bg-purple-100/80 text-purple-950 font-medium'
-                              : 'hover:bg-background'
-                          }`}
+                          onClick={() => applyRevision(activeRevIndex - 1)}
+                          disabled={activeRevIndex <= 0}
+                          aria-label="Previous draft version"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40"
                         >
-                          v{idx + 1}: {rev.prompt}
+                          <ChevronLeft className="h-3.5 w-3.5" />
                         </button>
-                      ))}
+                        {revisions.map((rev, idx) => {
+                          const isCurrent = activeRevIndex === idx;
+                          return (
+                            <button
+                              key={rev.id}
+                              type="button"
+                              onClick={() => applyRevision(idx)}
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors ${
+                                isCurrent
+                                  ? 'border border-indigo-200 bg-indigo-50 text-indigo-700 font-semibold'
+                                  : 'border border-transparent text-slate-600 hover:bg-white hover:border-slate-200'
+                              }`}
+                            >
+                              {isCurrent ? `v${idx + 1} · Active` : `v${idx + 1}`}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() => applyRevision(activeRevIndex + 1)}
+                          disabled={activeRevIndex >= revisions.length - 1}
+                          aria-label="Next draft version"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                        >
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {activeRevision && (
+                        <span
+                          className="text-[11px] text-slate-600 truncate max-w-[190px]"
+                          title={`v${activeRevIndex + 1}: ${activeRevision.summary}`}
+                        >
+                          v{activeRevIndex + 1}: {activeRevision.summary}
+                        </span>
+                      )}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Draft versions will appear here as you iterate with Gemini.
+                    </p>
+                  )}
+                </div>
               </aside>
             </div>
-
-            <DialogFooter className="border-t bg-zinc-50/70 px-4 sm:px-6 py-3.5 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full sm:w-auto"
-                onClick={handleCopyEmail}
-                disabled={!body.trim() && !subject.trim()}
-              >
-                {copied ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                {copied ? 'Copied' : 'Copy Email'}
-              </Button>
-
-              <div className="flex w-full sm:w-auto items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="flex-1 sm:flex-initial"
-                  onClick={() => onOpenChange(false)}
-                  disabled={sending}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className="flex-1 sm:flex-initial"
-                  disabled={sending || !settings?.gmailConfigured}
-                  title={
-                    !settings?.gmailConfigured
-                      ? 'Configure Gmail SMTP in Email & AI Settings first'
-                      : 'Send email via Gmail SMTP'
-                  }
-                >
-                  {sending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                  {sending ? 'Sending...' : 'Send via Gmail'}
-                </Button>
-              </div>
-            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

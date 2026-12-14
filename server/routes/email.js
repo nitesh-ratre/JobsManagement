@@ -115,7 +115,13 @@ async function requestGeminiModel({ apiKey, model, systemPrompt, userPrompt }) {
 async function callGeminiJson({ apiKey, model, systemPrompt, userPrompt }) {
   const primaryModel = model || DEFAULT_GEMINI_MODEL;
   const candidates = Array.from(
-    new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'])
+    new Set([
+      primaryModel,
+      'gemini-3.5-flash-lite',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
+      'gemini-flash-latest',
+    ])
   );
 
   let data;
@@ -375,12 +381,17 @@ router.post('/ai-draft', async (req, res, next) => {
     const {
       jobId = null,
       jobContext = {},
-      intent = 'Cold Outreach',
+      intent = '',
       prompt = '',
       currentSubject = '',
       currentBody = '',
       history = [],
     } = req.body || {};
+
+    const cleanIntent =
+      typeof intent === 'string' && intent.trim() && intent.trim() !== 'Custom'
+        ? intent.trim()
+        : '';
 
     let dbJob = {};
     if (jobId) {
@@ -391,6 +402,12 @@ router.post('/ai-draft', async (req, res, next) => {
         dbJob = jobRes.rows[0];
       }
     }
+
+    const rawReqs = Array.isArray(jobContext.key_requirements)
+      ? jobContext.key_requirements
+      : Array.isArray(dbJob.key_requirements)
+      ? dbJob.key_requirements
+      : [];
 
     const merged = {
       company: jobContext.company || dbJob.company || '',
@@ -403,11 +420,9 @@ router.post('/ai-draft', async (req, res, next) => {
         jobContext.career_page_url || dbJob.career_page_url || '',
       recruiter_contact:
         jobContext.recruiter_contact || dbJob.recruiter_contact || '',
-      key_requirements: Array.isArray(jobContext.key_requirements)
-        ? jobContext.key_requirements
-        : Array.isArray(dbJob.key_requirements)
-        ? dbJob.key_requirements
-        : [],
+      key_requirements: rawReqs
+        .map((r) => String(r || '').trim())
+        .filter(Boolean),
       notes: jobContext.notes || dbJob.notes || '',
     };
 
@@ -416,7 +431,9 @@ router.post('/ai-draft', async (req, res, next) => {
       prompt.trim() ||
       (isRefinement
         ? 'Improve clarity, tone, and impact while keeping it concise.'
-        : `Write a strong ${intent} email tailored to this role.`);
+        : cleanIntent
+        ? `Write a strong ${cleanIntent} email tailored to this role.`
+        : 'Write a concise, tailored outreach email for this role using the provided context.');
 
     const systemPrompt = [
       'You are an expert career communications assistant integrated into a job application tracker (similar to Gemini "Help me write" inside Gmail Compose).',
@@ -427,7 +444,9 @@ router.post('/ai-draft', async (req, res, next) => {
     ].join(' ');
 
     const contextLines = [
-      `Email Intent: ${intent}`,
+      cleanIntent
+        ? `Email Type / Angle: ${cleanIntent}`
+        : 'Email Type / Angle: General / Custom (no fixed template — follow user prompt and job context directly)',
       merged.company ? `Target Company: ${merged.company}` : null,
       merged.role ? `Target Role: ${merged.role}` : null,
       merged.job_id ? `Job ID / Requisition: ${merged.job_id}` : null,
@@ -438,7 +457,7 @@ router.post('/ai-draft', async (req, res, next) => {
         : null,
       merged.job_url ? `Job Link: ${merged.job_url}` : null,
       merged.key_requirements.length > 0
-        ? `Key Job Requirements:\n- ${merged.key_requirements.join('\n- ')}`
+        ? `Selected Key Requirements to Emphasize:\n- ${merged.key_requirements.join('\n- ')}`
         : null,
       merged.notes ? `Tracker Notes: ${merged.notes}` : null,
       cfg.senderName ? `Sender Name: ${cfg.senderName}` : null,
