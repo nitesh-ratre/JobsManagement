@@ -4,11 +4,12 @@ import pool from '../db/pool.js';
 
 const router = Router();
 
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const ALLOWED_GEMINI_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
-  'gemini-2.0-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
+  'gemini-pro-latest',
 ];
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -62,7 +63,7 @@ function createGmailTransporter(gmailUser, gmailAppPassword) {
   });
 }
 
-async function callGeminiJson({ apiKey, model, systemPrompt, userPrompt }) {
+async function requestGeminiModel({ apiKey, model, systemPrompt, userPrompt }) {
   const safeModel = encodeURIComponent(model || DEFAULT_GEMINI_MODEL);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${safeModel}:generateContent?key=${encodeURIComponent(
     apiKey
@@ -104,8 +105,39 @@ async function callGeminiJson({ apiKey, model, systemPrompt, userPrompt }) {
       `Gemini API returned status ${response.status}`;
     const err = new Error(errMsg);
     err.status = response.status >= 400 && response.status < 500 ? 400 : 502;
+    err.rawStatus = response.status;
     throw err;
   }
+
+  return data;
+}
+
+async function callGeminiJson({ apiKey, model, systemPrompt, userPrompt }) {
+  const primaryModel = model || DEFAULT_GEMINI_MODEL;
+  const candidates = Array.from(
+    new Set([primaryModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-flash-latest'])
+  );
+
+  let data;
+  let lastErr;
+  for (let i = 0; i < candidates.length; i += 1) {
+    try {
+      data = await requestGeminiModel({
+        apiKey,
+        model: candidates[i],
+        systemPrompt,
+        userPrompt,
+      });
+      break;
+    } catch (err) {
+      lastErr = err;
+      const isTransient =
+        err.rawStatus === 503 || err.rawStatus === 429 || err.status >= 500;
+      if (!isTransient || i === candidates.length - 1) throw err;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  if (!data && lastErr) throw lastErr;
 
   const rawText =
     data?.candidates?.[0]?.content?.parts

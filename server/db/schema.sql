@@ -43,7 +43,7 @@ DROP TABLE IF EXISTS email_settings CASCADE;
 CREATE TABLE email_settings (
   id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
   gemini_api_key TEXT,
-  gemini_model VARCHAR(100) DEFAULT 'gemini-2.5-flash',
+  gemini_model VARCHAR(100) DEFAULT 'gemini-3.5-flash-lite',
   gmail_user VARCHAR(255),
   gmail_app_password TEXT,
   sender_name VARCHAR(255),

@@ -37,9 +37,10 @@ import {
 } from '../api/email';
 
 const MODEL_OPTIONS = [
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
-  'gemini-2.0-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-latest',
+  'gemini-pro-latest',
 ];
 
 export function EmailSettingsDialog({ open, onOpenChange, onSaved }) {
@@ -58,7 +59,7 @@ export function EmailSettingsDialog({ open, onOpenChange, onSaved }) {
   });
 
   const [geminiApiKey, setGeminiApiKey] = useState('');
-  const [geminiModel, setGeminiModel] = useState('gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState('gemini-3.5-flash-lite');
   const [gmailUser, setGmailUser] = useState('');
   const [gmailAppPassword, setGmailAppPassword] = useState('');
   const [senderName, setSenderName] = useState('');
@@ -74,7 +75,7 @@ export function EmailSettingsDialog({ open, onOpenChange, onSaved }) {
         setStatus(data);
         setGeminiApiKey('');
         setGmailAppPassword('');
-        setGeminiModel(data.geminiModel || 'gemini-2.5-flash');
+        setGeminiModel(data.geminiModel || 'gemini-3.5-flash-lite');
         setGmailUser(data.gmailUser || '');
         setSenderName(data.senderName || '');
         setSenderProfile(data.senderProfile || '');
