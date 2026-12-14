@@ -1,4 +1,7 @@
-import api from './jobs';
+import dayjs from 'dayjs';
+import api, { formatDisplayDate } from './jobs';
+
+export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const EMAIL_INTENTS = [
   'Referral Request',
@@ -34,6 +37,59 @@ export const extractEmailAddress = (text = '') => {
   if (!text || typeof text !== 'string') return '';
   const match = text.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
   return match ? match[0] : '';
+};
+
+/**
+ * Pick an initial optional Email Type based on the job's current application status.
+ */
+export const defaultIntentForJob = (job) => {
+  const s = (job?.status || job?.application_status || '').toLowerCase();
+  if (s.includes('referral')) return 'Referral Request';
+  if (s === 'applied' || s === 'in progress') return 'Follow-up';
+  return 'Cold Outreach';
+};
+
+/**
+ * Extract normalized non-empty key requirement strings from a job record.
+ */
+export const extractRoleRequirements = (job) => {
+  if (!Array.isArray(job?.key_requirements)) return [];
+  return job.key_requirements
+    .map((item) => String(item || '').trim())
+    .filter(Boolean);
+};
+
+/**
+ * Build the structured AI draft jobContext payload using only selected key requirements.
+ */
+export const buildJobEmailContext = (job, selectedRequirements = []) => {
+  if (!job) return {};
+  return {
+    company: job.company,
+    role: job.role || job.role_title,
+    job_id: job.job_id,
+    city: job.city,
+    status: job.status || job.application_status,
+    job_url: job.job_url || job.job_posting_url,
+    career_page_url: job.career_page_url,
+    recruiter_contact: job.contact_person || job.recruiter_contact,
+    key_requirements: selectedRequirements,
+    notes: job.notes,
+  };
+};
+
+/**
+ * Format a sent email timestamp compactly (Today, Yesterday, Nd ago, or calendar date).
+ */
+export const formatRelativeEmailDate = (val) => {
+  if (!val) return '';
+  const parsed = dayjs(val);
+  if (!parsed.isValid()) return String(val);
+  const diffDays = dayjs().startOf('day').diff(parsed.startOf('day'), 'day');
+  if (diffDays === 0) return 'Sent today';
+  if (diffDays === 1) return 'Sent yesterday';
+  if (diffDays > 1 && diffDays <= 14) return `Sent ${diffDays}d ago`;
+  return `Sent ${formatDisplayDate(val)}`;
 };
 
 export const getEmailSettings = async () => {

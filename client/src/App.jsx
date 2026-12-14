@@ -13,11 +13,13 @@ import {
   BriefcaseBusiness,
   Plus,
   Mail,
+  Send,
   Settings,
 } from 'lucide-react';
 import Dashboard from './components/Dashboard';
 import JobsTable from './components/JobsTable';
 import KanbanBoard from './components/KanbanBoard';
+import OutreachWorkspace from './components/OutreachWorkspace';
 import { Button } from './components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from './components/ui/tooltip';
 import { JobSheet } from './components/JobSheet';
@@ -28,6 +30,7 @@ const NAV_ITEMS = [
   { path: '/dashboard', label: 'Overview', icon: LayoutDashboard },
   { path: '/applications', label: 'Applications', icon: Table2 },
   { path: '/kanban', label: 'Board', icon: Kanban },
+  { path: '/outreach', label: 'Outreach', icon: Send },
 ];
 
 const App = () => {
@@ -115,28 +118,32 @@ const App = () => {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  variant="ghost"
-                  size="icon-sm"
+                  variant="outline"
+                  size="sm"
                   onClick={() => setSettingsOpen(true)}
                   aria-label="Email and Gemini AI settings"
+                  className="px-2 sm:px-2.5"
                 >
-                  <Settings className="h-4 w-4 text-muted-foreground" />
+                  <Settings className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="hidden lg:inline">Email &amp; AI Settings</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>Email & AI Settings</TooltipContent>
+              <TooltipContent>Email &amp; AI Settings</TooltipContent>
             </Tooltip>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setComposeOpen(true)}
-              aria-label="Compose email"
-              title="Draft email with Gemini AI and send via Gmail"
-              className="px-2 sm:px-2.5"
-            >
-              <Mail className="h-3.5 w-3.5 text-purple-700" />
-              <span className="hidden sm:inline">Compose</span>
-            </Button>
+            {!currentPath.startsWith('/outreach') && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setComposeOpen(true)}
+                aria-label="Quick compose email"
+                title="Quick compose email modal (or use the Outreach tab)"
+                className="px-2 sm:px-2.5"
+              >
+                <Mail className="h-3.5 w-3.5 text-indigo-600" />
+                <span className="hidden sm:inline">Compose</span>
+              </Button>
+            )}
 
             <Button
               size="sm"
@@ -168,6 +175,15 @@ const App = () => {
               path="/kanban"
               element={<KanbanBoard refreshKey={refreshKey} />}
             />
+            <Route
+              path="/outreach"
+              element={
+                <OutreachWorkspace
+                  refreshKey={refreshKey}
+                  onRefresh={handleGlobalCreated}
+                />
+              }
+            />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
         </div>
@@ -192,6 +208,7 @@ const App = () => {
       <EmailSettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
+        onSaved={handleGlobalCreated}
       />
     </div>
   );

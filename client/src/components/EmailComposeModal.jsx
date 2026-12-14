@@ -32,42 +32,21 @@ import {
 } from './ui/select';
 import { useToast } from './ui/toast';
 import { EmailSettingsDialog } from './EmailSettingsDialog';
-import { formatDisplayDate, getJobs } from '../api/jobs';
+import { SentHistoryList } from './SentHistoryList';
+import { getCompanyInitials, getJobs } from '../api/jobs';
 import {
+  EMAIL_REGEX,
   EMAIL_INTENTS,
   QUICK_REFINE_PROMPTS,
   extractEmailAddress,
+  defaultIntentForJob,
+  extractRoleRequirements,
+  buildJobEmailContext,
   getEmailSettings,
   generateAiEmailDraft,
   sendEmailViaGmail,
   getEmailHistory,
 } from '../api/email';
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const getCompanyMonogram = (company = '') => {
-  const words = String(company || '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length === 0) return '';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase();
-};
-
-const defaultIntentForJob = (job) => {
-  const s = (job?.status || job?.application_status || '').toLowerCase();
-  if (s.includes('referral')) return 'Referral Request';
-  if (s === 'applied' || s === 'in progress') return 'Follow-up';
-  return 'Cold Outreach';
-};
-
-const extractRoleRequirements = (job) => {
-  if (!Array.isArray(job?.key_requirements)) return [];
-  return job.key_requirements
-    .map((item) => String(item || '').trim())
-    .filter(Boolean);
-};
 
 export function EmailComposeModal({
   open,
@@ -243,21 +222,7 @@ export function EmailComposeModal({
       setGenerating(true);
       const res = await generateAiEmailDraft({
         jobId: activeJob?.id || null,
-        jobContext: activeJob
-          ? {
-              company: activeJob.company,
-              role: activeJob.role || activeJob.role_title,
-              job_id: activeJob.job_id,
-              city: activeJob.city,
-              status: activeJob.status || activeJob.application_status,
-              job_url: activeJob.job_url || activeJob.job_posting_url,
-              career_page_url: activeJob.career_page_url,
-              recruiter_contact:
-                activeJob.contact_person || activeJob.recruiter_contact,
-              key_requirements: selectedRequirements,
-              notes: activeJob.notes,
-            }
-          : {},
+        jobContext: buildJobEmailContext(activeJob, selectedRequirements),
         intent: intent || '',
         prompt: instruction,
         currentSubject: subject,
@@ -391,7 +356,7 @@ export function EmailComposeModal({
     }
   };
 
-  const companyMonogram = activeJob ? getCompanyMonogram(activeJob.company) : '';
+  const companyMonogram = activeJob ? getCompanyInitials(activeJob.company) : '';
   const activeRoleTitle = activeJob?.role || activeJob?.role_title || '';
   const activeRevision =
     activeRevIndex >= 0 && activeRevIndex < revisions.length
@@ -663,22 +628,17 @@ export function EmailComposeModal({
                         )}
                       </button>
                       {showHistory && (
-                        <div className="mt-2 max-h-32 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/70">
-                          {historyItems.map((item) => (
-                            <div key={item.id} className="px-3 py-2 text-xs space-y-0.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-medium text-slate-900 truncate">
-                                  {item.subject}
-                                </span>
-                                <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                                  {formatDisplayDate(item.sent_at)}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-slate-600 truncate">
-                                To: {item.recipient_email}
-                              </div>
-                            </div>
-                          ))}
+                        <div className="mt-2">
+                          <SentHistoryList
+                            items={historyItems}
+                            maxHeightClass="max-h-40"
+                            onReuseItem={(item) => {
+                              if (item.recipient_email) setTo(item.recipient_email);
+                              if (item.subject) setSubject(item.subject);
+                              if (item.body) setBody(item.body);
+                              setErrors({});
+                            }}
+                          />
                         </div>
                       )}
                     </div>
