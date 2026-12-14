@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from './ui/select';
 import { useToast } from './ui/toast';
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
   getJobs,
@@ -142,6 +143,7 @@ export function JobSheet({
   const [copiedField, setCopiedField] = useState(null);
   const [showExtended, setShowExtended] = useState(false);
   const [reqDraft, setReqDraft] = useState('');
+  const [reqInsertPos, setReqInsertPos] = useState('end');
   const [errors, setErrors] = useState({});
   const [knownJobs, setKnownJobs] = useState(
     Array.isArray(allJobs) ? allJobs : []
@@ -158,6 +160,7 @@ export function JobSheet({
   const jobUrlInputRef = useRef(null);
   const recruiterInputRef = useRef(null);
   const reqInputRef = useRef(null);
+  const reqRowRefs = useRef([]);
 
   const isEditMode = Boolean(activeJob && (activeJob.id || activeJob._id));
 
@@ -240,6 +243,7 @@ export function JobSheet({
     setConfirmingDelete(false);
     setCopiedField(null);
     setReqDraft('');
+    setReqInsertPos('end');
     touchedCompanyMetaRef.current = {
       city: Boolean(nextForm.city),
       company_type: Boolean(nextForm.company_type),
@@ -416,6 +420,51 @@ export function JobSheet({
     }
   };
 
+  const focusRequirementRow = (idx) => {
+    setTimeout(() => {
+      reqRowRefs.current[idx]?.focus();
+    }, 20);
+  };
+
+  const insertRequirementsAt = (insertIndex, items = [''], focusIdx = insertIndex) => {
+    const current = [...(form.key_requirements || [])];
+    const safeIndex = Math.min(Math.max(0, insertIndex), current.length);
+    current.splice(safeIndex, 0, ...items);
+    setField('key_requirements', current);
+    if (focusIdx !== null) {
+      focusRequirementRow(safeIndex);
+    }
+  };
+
+  const moveRequirement = (fromIdx, toIdx) => {
+    const current = [...(form.key_requirements || [])];
+    if (toIdx < 0 || toIdx >= current.length || fromIdx === toIdx) return;
+    const [moved] = current.splice(fromIdx, 1);
+    current.splice(toIdx, 0, moved);
+    setField('key_requirements', current);
+    focusRequirementRow(toIdx);
+  };
+
+  const resolveBottomInsertIndex = (listLength) => {
+    if (reqInsertPos === 'end') return listLength;
+    const parsed = Number(reqInsertPos);
+    if (Number.isNaN(parsed)) return listLength;
+    return Math.min(Math.max(0, parsed), listLength);
+  };
+
+  const commitDraftRequirement = () => {
+    const parsed = parseRequirementText(reqDraft);
+    if (parsed.length === 0) return;
+    const current = form.key_requirements || [];
+    const targetIdx = resolveBottomInsertIndex(current.length);
+    insertRequirementsAt(targetIdx, parsed, null);
+    setReqDraft('');
+    if (reqInsertPos !== 'end') {
+      setReqInsertPos(String(targetIdx + parsed.length));
+    }
+    reqInputRef.current?.focus();
+  };
+
   const extendedFilledCount = useMemo(() => {
     const keys = [
       'last_follow_up',
@@ -471,10 +520,15 @@ export function JobSheet({
     try {
       setSubmitting(true);
       const pendingPoints = reqDraft.trim() ? parseRequirementText(reqDraft) : [];
-      const finalRequirements = normalizeKeyRequirements([
-        ...(form.key_requirements || []),
-        ...pendingPoints,
-      ]);
+      const currentReqs = [...(form.key_requirements || [])];
+      if (pendingPoints.length > 0) {
+        const idx =
+          reqInsertPos === 'end'
+            ? currentReqs.length
+            : Math.min(Math.max(0, Number(reqInsertPos) || 0), currentReqs.length);
+        currentReqs.splice(idx, 0, ...pendingPoints);
+      }
+      const finalRequirements = normalizeKeyRequirements(currentReqs);
 
       const payload = {
         ...form,
@@ -1109,41 +1163,113 @@ export function JobSheet({
                 {(form.key_requirements || []).length > 0 && (
                   <ol className="space-y-2">
                     {form.key_requirements.map((point, idx) => (
-                      <li key={idx} className="flex items-center gap-2">
+                      <li key={idx} className="flex items-center gap-1.5">
                         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-background border text-[11px] font-semibold text-muted-foreground tabular-nums">
                           {idx + 1}
                         </span>
                         <Input
+                          ref={(el) => {
+                            reqRowRefs.current[idx] = el;
+                          }}
                           value={point}
+                          placeholder={`Requirement point ${idx + 1}`}
                           onChange={(e) => {
                             const updated = [...form.key_requirements];
                             updated[idx] = e.target.value;
                             setField('key_requirements', updated);
                           }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              insertRequirementsAt(idx + 1, ['']);
+                            } else if (
+                              e.key === 'Backspace' &&
+                              point === '' &&
+                              form.key_requirements.length > 1
+                            ) {
+                              e.preventDefault();
+                              const updated = form.key_requirements.filter(
+                                (_, i) => i !== idx
+                              );
+                              setField('key_requirements', updated);
+                              focusRequirementRow(Math.max(0, idx - 1));
+                            } else if (e.altKey && e.key === 'ArrowUp' && idx > 0) {
+                              e.preventDefault();
+                              moveRequirement(idx, idx - 1);
+                            } else if (
+                              e.altKey &&
+                              e.key === 'ArrowDown' &&
+                              idx < form.key_requirements.length - 1
+                            ) {
+                              e.preventDefault();
+                              moveRequirement(idx, idx + 1);
+                            }
+                          }}
+                          onPaste={(e) => {
+                            const pasted = e.clipboardData?.getData('text') || '';
+                            if (/\r?\n/.test(pasted)) {
+                              const parsed = parseRequirementText(pasted);
+                              if (parsed.length > 0) {
+                                e.preventDefault();
+                                const current = [...form.key_requirements];
+                                if (point.trim() === '') {
+                                  current.splice(idx, 1, ...parsed);
+                                  setField('key_requirements', current);
+                                  focusRequirementRow(idx + parsed.length - 1);
+                                } else {
+                                  current.splice(idx + 1, 0, ...parsed);
+                                  setField('key_requirements', current);
+                                  focusRequirementRow(idx + parsed.length);
+                                }
+                              }
+                            }
+                          }}
                           aria-label={`Requirement point ${idx + 1}`}
                           className="h-8 bg-background text-xs sm:text-sm"
                         />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => {
-                            const updated = form.key_requirements.filter(
-                              (_, i) => i !== idx
-                            );
-                            setField('key_requirements', updated);
-                          }}
-                          aria-label={`Remove requirement ${idx + 1}`}
-                          className="text-muted-foreground hover:text-destructive shrink-0"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => insertRequirementsAt(idx + 1, [''])}
+                              aria-label={`Insert point after ${idx + 1}`}
+                              className="text-muted-foreground hover:text-primary shrink-0"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            Insert point after #{idx + 1}
+                          </TooltipContent>
+                        </Tooltip>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => {
+                                const updated = form.key_requirements.filter(
+                                  (_, i) => i !== idx
+                                );
+                                setField('key_requirements', updated);
+                              }}
+                              aria-label={`Remove requirement ${idx + 1}`}
+                              className="text-muted-foreground hover:text-destructive shrink-0"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>Remove point</TooltipContent>
+                        </Tooltip>
                       </li>
                     ))}
                   </ol>
                 )}
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
                   <Input
                     ref={reqInputRef}
                     id="job-req-add"
@@ -1152,14 +1278,7 @@ export function JobSheet({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
-                        const parsed = parseRequirementText(reqDraft);
-                        if (parsed.length > 0) {
-                          setField('key_requirements', [
-                            ...(form.key_requirements || []),
-                            ...parsed,
-                          ]);
-                          setReqDraft('');
-                        }
+                        commitDraftRequirement();
                       }
                     }}
                     onPaste={(e) => {
@@ -1168,40 +1287,58 @@ export function JobSheet({
                         const parsed = parseRequirementText(pasted);
                         if (parsed.length > 0) {
                           e.preventDefault();
-                          setField('key_requirements', [
-                            ...(form.key_requirements || []),
-                            ...parsed,
-                          ]);
+                          const current = form.key_requirements || [];
+                          const targetIdx = resolveBottomInsertIndex(
+                            current.length
+                          );
+                          insertRequirementsAt(targetIdx, parsed, null);
+                          if (reqInsertPos !== 'end') {
+                            setReqInsertPos(String(targetIdx + parsed.length));
+                          }
                         }
                       }
                     }}
                     placeholder="Add a point (e.g. 3+ yrs React) or paste multiple lines..."
-                    className="h-9 bg-background text-xs sm:text-sm"
+                    className="h-9 bg-background text-xs sm:text-sm flex-1"
                   />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!reqDraft.trim()}
-                    onClick={() => {
-                      const parsed = parseRequirementText(reqDraft);
-                      if (parsed.length > 0) {
-                        setField('key_requirements', [
-                          ...(form.key_requirements || []),
-                          ...parsed,
-                        ]);
-                        setReqDraft('');
-                        reqInputRef.current?.focus();
-                      }
-                    }}
-                    className="h-9 shrink-0 bg-background"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add
-                  </Button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {(form.key_requirements || []).length > 0 && (
+                      <Select
+                        value={reqInsertPos}
+                        onValueChange={setReqInsertPos}
+                      >
+                        <SelectTrigger
+                          className="h-9 w-[112px] bg-background text-xs"
+                          aria-label="Insert position"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="end">At end</SelectItem>
+                          <SelectItem value="0">Before #1</SelectItem>
+                          {form.key_requirements.map((_, idx) => (
+                            <SelectItem key={idx + 1} value={String(idx + 1)}>
+                              After #{idx + 1}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!reqDraft.trim()}
+                      onClick={commitDraftRequirement}
+                      className="h-9 shrink-0 bg-background"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add
+                    </Button>
+                  </div>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  Save bullet points from the job portal so you can review them directly from Applications.
+                  Click + on any row (or press Enter) to insert right after it without breaking numbering.
                 </p>
               </section>
 
