@@ -21,6 +21,7 @@ import {
   getCompanyInitials,
   getRoleTheme,
   formatDisplayDate,
+  getDeadlineMeta,
   safeExternalUrl,
   STATUS_LIST,
   STATUS_HEX_COLORS,
@@ -51,6 +52,72 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { useToast } from './ui/toast';
 import { JobSheet } from './JobSheet';
 import { ConfirmDialog } from './ConfirmDialog';
+
+const COLUMN_THEMES = {
+  'To Apply': {
+    column: 'border-slate-200/90 bg-slate-50/85',
+    header: 'border-slate-200/80 bg-slate-100/75',
+    title: 'text-slate-900',
+    count: 'bg-slate-200/80 text-slate-800',
+    empty: 'border-slate-200/90 bg-white/60 text-slate-600',
+    dragOver: 'bg-slate-100/90 ring-2 ring-inset ring-slate-400/50',
+    mobileActive: 'border-slate-300 bg-slate-100 text-slate-900',
+  },
+  'Looking for a Referral': {
+    column: 'border-purple-200/80 bg-purple-50/55',
+    header: 'border-purple-200/70 bg-purple-100/65',
+    title: 'text-purple-950',
+    count: 'bg-purple-200/75 text-purple-900',
+    empty: 'border-purple-200/80 bg-white/60 text-purple-700',
+    dragOver: 'bg-purple-100/80 ring-2 ring-inset ring-purple-400/50',
+    mobileActive: 'border-purple-300 bg-purple-100 text-purple-950',
+  },
+  Applied: {
+    column: 'border-blue-200/80 bg-blue-50/55',
+    header: 'border-blue-200/70 bg-blue-100/60',
+    title: 'text-blue-950',
+    count: 'bg-blue-200/75 text-blue-900',
+    empty: 'border-blue-200/80 bg-white/60 text-blue-700',
+    dragOver: 'bg-blue-100/80 ring-2 ring-inset ring-blue-400/50',
+    mobileActive: 'border-blue-300 bg-blue-100 text-blue-950',
+  },
+  'In Progress': {
+    column: 'border-amber-200/80 bg-amber-50/55',
+    header: 'border-amber-200/70 bg-amber-100/65',
+    title: 'text-amber-950',
+    count: 'bg-amber-200/75 text-amber-950',
+    empty: 'border-amber-200/80 bg-white/60 text-amber-800',
+    dragOver: 'bg-amber-100/80 ring-2 ring-inset ring-amber-400/50',
+    mobileActive: 'border-amber-300 bg-amber-100 text-amber-950',
+  },
+  Offer: {
+    column: 'border-emerald-200/80 bg-emerald-50/55',
+    header: 'border-emerald-200/70 bg-emerald-100/65',
+    title: 'text-emerald-950',
+    count: 'bg-emerald-200/75 text-emerald-900',
+    empty: 'border-emerald-200/80 bg-white/60 text-emerald-700',
+    dragOver: 'bg-emerald-100/80 ring-2 ring-inset ring-emerald-400/50',
+    mobileActive: 'border-emerald-300 bg-emerald-100 text-emerald-950',
+  },
+  Rejected: {
+    column: 'border-rose-200/80 bg-rose-50/50',
+    header: 'border-rose-200/70 bg-rose-100/55',
+    title: 'text-rose-950',
+    count: 'bg-rose-200/70 text-rose-900',
+    empty: 'border-rose-200/80 bg-white/60 text-rose-700',
+    dragOver: 'bg-rose-100/75 ring-2 ring-inset ring-rose-400/50',
+    mobileActive: 'border-rose-300 bg-rose-100 text-rose-950',
+  },
+  Withdrawn: {
+    column: 'border-stone-200/90 bg-stone-100/60',
+    header: 'border-stone-200/80 bg-stone-200/55',
+    title: 'text-stone-900',
+    count: 'bg-stone-300/60 text-stone-800',
+    empty: 'border-stone-300/80 bg-white/60 text-stone-600',
+    dragOver: 'bg-stone-200/75 ring-2 ring-inset ring-stone-400/50',
+    mobileActive: 'border-stone-300 bg-stone-200/80 text-stone-900',
+  },
+};
 
 const KanbanBoard = ({ refreshKey = 0 }) => {
   const { toast } = useToast();
@@ -144,6 +211,7 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
         !q ||
         (job.company && job.company.toLowerCase().includes(q)) ||
         (job.role && job.role.toLowerCase().includes(q)) ||
+        (job.job_id && job.job_id.toLowerCase().includes(q)) ||
         (job.city && job.city.toLowerCase().includes(q)) ||
         (job.company_type && job.company_type.toLowerCase().includes(q)) ||
         (job.notes && job.notes.toLowerCase().includes(q));
@@ -334,7 +402,7 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
         draggable
         onDragStart={(e) => handleDragStart(e, job)}
         onDragEnd={handleDragEnd}
-        className={`group rounded-md border bg-background p-3 shadow-sm transition-all duration-150 hover:border-zinc-300 hover:shadow ${
+        className={`group rounded-lg border border-border/80 bg-background p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-all duration-150 hover:border-zinc-300 hover:shadow ${
           isDragging ? 'opacity-40 ring-2 ring-primary' : ''
         }`}
       >
@@ -355,7 +423,7 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
                 {job.company}
               </h3>
             </div>
-            <div>
+            <div className="flex flex-wrap items-center gap-1.5">
               <span
                 className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium max-w-full ${roleTheme.pill}`}
               >
@@ -366,6 +434,11 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
                   {job.role || 'Role not specified'}
                 </span>
               </span>
+              {job.job_id && (
+                <span className="rounded border bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  #{job.job_id}
+                </span>
+              )}
             </div>
           </button>
 
@@ -424,6 +497,13 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
           {job.current_stage && job.current_stage !== 'Not Started' && (
             <Badge variant="secondary">{job.current_stage}</Badge>
           )}
+          {job.application_deadline &&
+            ['To Apply', 'Looking for a Referral'].includes(currentStatus) && (() => {
+              const dl = getDeadlineMeta(job.application_deadline);
+              return dl ? (
+                <Badge variant={dl.variant}>Due {dl.label}</Badge>
+              ) : null;
+            })()}
         </div>
 
         <div className="mt-3 flex items-center justify-between border-t pt-2 text-xs text-muted-foreground">
@@ -618,15 +698,16 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
               {STATUS_LIST.map((status) => {
                 const count = (jobsByStatus[status] || []).length;
                 const active = mobileStage === status;
+                const theme = COLUMN_THEMES[status] || COLUMN_THEMES['To Apply'];
                 return (
                   <button
                     key={status}
                     type="button"
                     onClick={() => setMobileStage(status)}
-                    className={`inline-flex items-center gap-1.5 shrink-0 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       active
-                        ? 'border-primary/40 bg-primary/10 text-primary'
-                        : 'border-border bg-background text-muted-foreground'
+                        ? theme.mobileActive
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
                     }`}
                   >
                     <span
@@ -642,17 +723,26 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
               })}
             </div>
 
-            <div className="space-y-2.5">
-              {(jobsByStatus[mobileStage] || []).length === 0 ? (
-                <div className="rounded-lg border border-dashed bg-background p-8 text-center text-xs text-muted-foreground">
-                  No applications in {mobileStage}.
+            {(() => {
+              const activeTheme =
+                COLUMN_THEMES[mobileStage] || COLUMN_THEMES['To Apply'];
+              const mobileCards = jobsByStatus[mobileStage] || [];
+              return (
+                <div
+                  className={`rounded-xl border p-2.5 space-y-2.5 ${activeTheme.column}`}
+                >
+                  {mobileCards.length === 0 ? (
+                    <div
+                      className={`rounded-lg border border-dashed p-8 text-center text-xs ${activeTheme.empty}`}
+                    >
+                      No applications in {mobileStage}.
+                    </div>
+                  ) : (
+                    mobileCards.map((job) => renderCard(job, mobileStage))
+                  )}
                 </div>
-              ) : (
-                (jobsByStatus[mobileStage] || []).map((job) =>
-                  renderCard(job, mobileStage)
-                )
-              )}
-            </div>
+              );
+            })()}
           </div>
 
           {/* Desktop Multi-Column Board (md+) */}
@@ -661,24 +751,29 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
               const cards = jobsByStatus[status] || [];
               const isOver = dragOverColumn === status;
               const dotColor = STATUS_HEX_COLORS[status] || '#71717a';
+              const theme = COLUMN_THEMES[status] || COLUMN_THEMES['To Apply'];
 
               return (
                 <div
                   key={status}
-                  className="flex w-[290px] shrink-0 flex-col rounded-lg border bg-zinc-50/75 max-h-[calc(100vh-230px)]"
+                  className={`flex w-[290px] shrink-0 flex-col rounded-xl border shadow-[0_1px_2px_rgba(0,0,0,0.03)] max-h-[calc(100vh-230px)] overflow-hidden ${theme.column}`}
                 >
                   {/* Column Header */}
-                  <div className="flex items-center justify-between border-b bg-background/85 px-3.5 py-2.5 rounded-t-lg">
+                  <div
+                    className={`flex items-center justify-between border-b px-3.5 py-2.5 ${theme.header}`}
+                  >
                     <div className="flex items-center gap-2">
                       <span
                         className="h-2.5 w-2.5 rounded-full shrink-0"
                         style={{ backgroundColor: dotColor }}
                       />
-                      <span className="text-sm font-medium text-foreground">
+                      <span className={`text-sm font-semibold ${theme.title}`}>
                         {status}
                       </span>
                     </div>
-                    <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-700 tabular-nums">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${theme.count}`}
+                    >
                       {cards.length}
                     </span>
                   </div>
@@ -689,13 +784,13 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
                     onDragLeave={(e) => handleDragLeave(e, status)}
                     onDrop={(e) => handleDrop(e, status)}
                     className={`flex-1 overflow-y-auto p-2.5 space-y-2.5 min-h-[140px] transition-colors duration-150 ${
-                      isOver
-                        ? 'bg-blue-50/70 ring-2 ring-inset ring-primary/40 rounded-b-lg'
-                        : ''
+                      isOver ? `${theme.dragOver} rounded-b-xl` : ''
                     }`}
                   >
                     {cards.length === 0 ? (
-                      <div className="flex h-24 items-center justify-center rounded-md border border-dashed border-zinc-200 px-3 text-center text-xs text-muted-foreground">
+                      <div
+                        className={`flex h-24 items-center justify-center rounded-lg border border-dashed px-3 text-center text-xs ${theme.empty}`}
+                      >
                         Drop application here
                       </div>
                     ) : (
