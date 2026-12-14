@@ -12,6 +12,7 @@ import {
   Building2,
   Plus,
   AlertCircle,
+  Mail,
 } from 'lucide-react';
 import {
   getJobs,
@@ -53,6 +54,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { useToast } from './ui/toast';
 import { JobSheet } from './JobSheet';
 import { ConfirmDialog } from './ConfirmDialog';
+import { EmailComposeModal } from './EmailComposeModal';
 
 const COLUMN_THEMES = {
   'To Apply': {
@@ -136,6 +138,8 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [selectedJob, setSelectedJob] = useState(null);
   const [prefillCompany, setPrefillCompany] = useState(null);
+  const [composeJob, setComposeJob] = useState(null);
+  const [composeOpen, setComposeOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -496,6 +500,15 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
                   <Pencil className="h-3.5 w-3.5" />
                   Inspect & Edit
                 </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setComposeJob(job);
+                    setComposeOpen(true);
+                  }}
+                >
+                  <Mail className="h-3.5 w-3.5 text-purple-700" />
+                  Compose Email (AI + Gmail)
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => handleAddRoleForCompany(job)}>
                   <Plus className="h-3.5 w-3.5" />
                   Add Role at {job.company}
@@ -848,6 +861,14 @@ const KanbanBoard = ({ refreshKey = 0 }) => {
         prefillCompany={prefillCompany}
         allJobs={jobs}
         onSuccess={fetchJobs}
+      />
+
+      <EmailComposeModal
+        open={composeOpen}
+        onOpenChange={setComposeOpen}
+        job={composeJob}
+        allJobs={jobs}
+        onSent={fetchJobs}
       />
 
       <ConfirmDialog

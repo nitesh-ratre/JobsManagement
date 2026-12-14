@@ -12,12 +12,17 @@ import {
   Kanban,
   BriefcaseBusiness,
   Plus,
+  Mail,
+  Settings,
 } from 'lucide-react';
 import Dashboard from './components/Dashboard';
 import JobsTable from './components/JobsTable';
 import KanbanBoard from './components/KanbanBoard';
 import { Button } from './components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from './components/ui/tooltip';
 import { JobSheet } from './components/JobSheet';
+import { EmailComposeModal } from './components/EmailComposeModal';
+import { EmailSettingsDialog } from './components/EmailSettingsDialog';
 
 const NAV_ITEMS = [
   { path: '/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -30,6 +35,8 @@ const App = () => {
   const currentPath = location.pathname;
 
   const [newSheetOpen, setNewSheetOpen] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleGlobalCreated = () => {
@@ -60,17 +67,18 @@ const App = () => {
     <div className="min-h-screen flex flex-col bg-zinc-50/60 text-foreground">
       {/* Clean Single-Row Top Navigation Bar */}
       <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-[1400px] items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6">
           {/* Left: Brand + Primary Navigation */}
-          <div className="flex items-center gap-4 sm:gap-6 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-6 min-w-0">
             <Link
               to="/dashboard"
+              aria-label="JobTrack Overview"
               className="flex items-center gap-2 shrink-0 text-foreground hover:opacity-85 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
             >
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
                 <BriefcaseBusiness className="h-4 w-4" />
               </div>
-              <span className="text-sm font-semibold tracking-tight">
+              <span className="sr-only sm:not-sr-only text-sm font-semibold tracking-tight">
                 JobTrack
               </span>
             </Link>
@@ -102,8 +110,34 @@ const App = () => {
             </nav>
           </div>
 
-          {/* Right: Single Global Primary Action */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right: Global Actions */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setSettingsOpen(true)}
+                  aria-label="Email and Gemini AI settings"
+                >
+                  <Settings className="h-4 w-4 text-muted-foreground" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Email & AI Settings</TooltipContent>
+            </Tooltip>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setComposeOpen(true)}
+              aria-label="Compose email"
+              title="Draft email with Gemini AI and send via Gmail"
+              className="px-2 sm:px-2.5"
+            >
+              <Mail className="h-3.5 w-3.5 text-purple-700" />
+              <span className="hidden sm:inline">Compose</span>
+            </Button>
+
             <Button
               size="sm"
               onClick={() => setNewSheetOpen(true)}
@@ -145,6 +179,19 @@ const App = () => {
         onOpenChange={setNewSheetOpen}
         jobToEdit={null}
         onSuccess={handleGlobalCreated}
+      />
+
+      {/* Global Compose Email Modal */}
+      <EmailComposeModal
+        open={composeOpen}
+        onOpenChange={setComposeOpen}
+        onSent={handleGlobalCreated}
+      />
+
+      {/* Email & Gemini AI Settings */}
+      <EmailSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
       />
     </div>
   );

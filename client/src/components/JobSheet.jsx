@@ -16,6 +16,7 @@ import {
   Users,
   ListChecks,
   X,
+  Mail,
 } from 'lucide-react';
 import {
   Sheet,
@@ -40,6 +41,7 @@ import {
 import { useToast } from './ui/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { ConfirmDialog } from './ConfirmDialog';
+import { EmailComposeModal } from './EmailComposeModal';
 import {
   getJobs,
   createJob,
@@ -142,6 +144,7 @@ export function JobSheet({
   const [pendingSwitchAction, setPendingSwitchAction] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
   const [showExtended, setShowExtended] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(false);
   const [reqDraft, setReqDraft] = useState('');
   const [reqInsertPos, setReqInsertPos] = useState('end');
   const [errors, setErrors] = useState({});
@@ -675,16 +678,28 @@ export function JobSheet({
                 </div>
               </div>
               {isEditMode && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="shrink-0 bg-background"
-                  onClick={handleStartAddRoleForCompany}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Role
-                </Button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="bg-background"
+                    onClick={() => setComposeOpen(true)}
+                  >
+                    <Mail className="h-3.5 w-3.5 text-purple-700" />
+                    Email
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="bg-background"
+                    onClick={handleStartAddRoleForCompany}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Role
+                  </Button>
+                </div>
               )}
             </div>
           </SheetHeader>
@@ -1588,6 +1603,14 @@ export function JobSheet({
         cancelLabel="Keep Editing"
         confirmLabel="Discard Changes"
         onConfirm={handleConfirmDiscard}
+      />
+
+      <EmailComposeModal
+        open={composeOpen}
+        onOpenChange={setComposeOpen}
+        job={activeJob}
+        allJobs={knownJobs}
+        onSent={() => onSuccess?.()}
       />
     </>
   );

@@ -22,6 +22,7 @@ import {
   List,
   ListChecks,
   AlertCircle,
+  Mail,
 } from 'lucide-react';
 import {
   getJobs,
@@ -68,6 +69,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { useToast } from './ui/toast';
 import { JobSheet } from './JobSheet';
 import { ConfirmDialog } from './ConfirmDialog';
+import { EmailComposeModal } from './EmailComposeModal';
 
 const JobsTable = ({ refreshKey = 0 }) => {
   const { toast } = useToast();
@@ -96,6 +98,8 @@ const JobsTable = ({ refreshKey = 0 }) => {
   const [prefillCompany, setPrefillCompany] = useState(null);
   const [sheetInitialFocus, setSheetInitialFocus] = useState(null);
   const [expandedReqIds, setExpandedReqIds] = useState(() => new Set());
+  const [composeJob, setComposeJob] = useState(null);
+  const [composeOpen, setComposeOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -181,6 +185,11 @@ const JobsTable = ({ refreshKey = 0 }) => {
       career_page_url: companySource.career_page_url || '',
     });
     setSheetOpen(true);
+  };
+
+  const handleOpenEmail = (job) => {
+    setComposeJob(job);
+    setComposeOpen(true);
   };
 
   const toggleRequirements = (jobId) => {
@@ -1012,6 +1021,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
                                 <RowActionsMenu
                                   job={job}
                                   onEdit={() => handleEdit(job)}
+                                  onEmail={() => handleOpenEmail(job)}
                                   onAddRole={() => handleAddRoleForCompany(job)}
                                   onDelete={() => setDeleteTarget(job)}
                                 />
@@ -1095,6 +1105,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
                         <RowActionsMenu
                           job={job}
                           onEdit={() => handleEdit(job)}
+                          onEmail={() => handleOpenEmail(job)}
                           onAddRole={() => handleAddRoleForCompany(job)}
                           onDelete={() => setDeleteTarget(job)}
                         />
@@ -1420,6 +1431,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
                               <RowActionsMenu
                                 job={job}
                                 onEdit={() => handleEdit(job)}
+                                onEmail={() => handleOpenEmail(job)}
                                 onAddRole={() => handleAddRoleForCompany(job)}
                                 onDelete={() => setDeleteTarget(job)}
                               />
@@ -1513,6 +1525,14 @@ const JobsTable = ({ refreshKey = 0 }) => {
         onSuccess={fetchJobsData}
       />
 
+      <EmailComposeModal
+        open={composeOpen}
+        onOpenChange={setComposeOpen}
+        job={composeJob}
+        allJobs={jobs}
+        onSent={fetchJobsData}
+      />
+
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
@@ -1577,7 +1597,7 @@ function StatusDropdown({ status, onSelect }) {
   );
 }
 
-function RowActionsMenu({ job, onEdit, onAddRole, onDelete }) {
+function RowActionsMenu({ job, onEdit, onEmail, onAddRole, onDelete }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1589,6 +1609,10 @@ function RowActionsMenu({ job, onEdit, onAddRole, onDelete }) {
         <DropdownMenuItem onClick={onEdit}>
           <Pencil className="h-3.5 w-3.5" />
           Inspect & Edit
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={onEmail}>
+          <Mail className="h-3.5 w-3.5 text-purple-700" />
+          Compose Email (AI + Gmail)
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onAddRole}>
           <Plus className="h-3.5 w-3.5" />
