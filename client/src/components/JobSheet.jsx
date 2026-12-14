@@ -10,6 +10,10 @@ import {
   Plus,
   Building2,
   Link2,
+  Hash,
+  Calendar,
+  Sparkles,
+  Users,
 } from 'lucide-react';
 import {
   Sheet,
@@ -39,9 +43,14 @@ import {
   updateJob,
   deleteJob,
   formatDateInput,
+  getDeadlineMeta,
   safeExternalUrl,
+  getCompanyTheme,
+  getCompanyInitials,
+  assignRoleThemes,
   STATUS_LIST,
   STATUS_BADGE_VARIANT,
+  STATUS_HEX_COLORS,
   PRIORITY_LIST,
   COMPANY_TYPES,
   STAGES_LIST,
@@ -51,12 +60,14 @@ import {
 const EMPTY_FORM = {
   company: '',
   role: '',
+  job_id: '',
   status: 'To Apply',
   priority: 'Medium',
   company_type: '',
   city: '',
   career_page_url: '',
   current_stage: 'Not Started',
+  application_deadline: '',
   application_date: '',
   last_follow_up: '',
   follow_up_date: '',
@@ -77,12 +88,14 @@ const toTimeInput = (val) => (val ? String(val).slice(0, 5) : '');
 const jobToForm = (job) => ({
   company: job.company || '',
   role: job.role || job.role_title || '',
+  job_id: job.job_id || '',
   status: job.status || job.application_status || 'To Apply',
   priority: job.priority || 'Medium',
   company_type: job.company_type || '',
   city: job.city || '',
   career_page_url: job.career_page_url || '',
   current_stage: job.current_stage || 'Not Started',
+  application_deadline: toDateInput(job.application_deadline),
   application_date: toDateInput(job.application_date || job.date_applied),
   last_follow_up: toDateInput(job.last_follow_up || job.last_followup),
   follow_up_date: toDateInput(job.follow_up_date || job.next_followup),
@@ -96,6 +109,12 @@ const jobToForm = (job) => ({
   reapply_eligible_date: toDateInput(job.reapply_eligible_date),
   notes: job.notes || '',
 });
+
+const PRIORITY_BUTTON_STYLES = {
+  Low: 'bg-background text-zinc-700 shadow-sm border border-border',
+  Medium: 'bg-blue-50 text-blue-800 shadow-sm border border-blue-200',
+  High: 'bg-orange-50 text-orange-800 shadow-sm border border-orange-200',
+};
 
 export function JobSheet({
   open,
@@ -116,7 +135,9 @@ export function JobSheet({
   const [copiedField, setCopiedField] = useState(null);
   const [showExtended, setShowExtended] = useState(false);
   const [errors, setErrors] = useState({});
-  const [knownJobs, setKnownJobs] = useState(Array.isArray(allJobs) ? allJobs : []);
+  const [knownJobs, setKnownJobs] = useState(
+    Array.isArray(allJobs) ? allJobs : []
+  );
   const touchedCompanyMetaRef = useRef({
     city: false,
     company_type: false,
@@ -127,6 +148,7 @@ export function JobSheet({
   const roleInputRef = useRef(null);
   const careerUrlInputRef = useRef(null);
   const jobUrlInputRef = useRef(null);
+  const recruiterInputRef = useRef(null);
 
   const isEditMode = Boolean(activeJob && (activeJob.id || activeJob._id));
 
@@ -167,7 +189,9 @@ export function JobSheet({
       }
       const entry = map.get(key);
       if (!entry.city && job.city) entry.city = job.city;
-      if (!entry.company_type && job.company_type) entry.company_type = job.company_type;
+      if (!entry.company_type && job.company_type) {
+        entry.company_type = job.company_type;
+      }
       if (!entry.career_page_url && job.career_page_url) {
         entry.career_page_url = job.career_page_url;
       }
@@ -211,7 +235,9 @@ export function JobSheet({
         nextForm.source ||
         nextForm.outcome ||
         nextForm.reapply_eligible_date ||
-        (nextForm.current_stage && nextForm.current_stage !== 'Not Started')
+        (nextForm.current_stage &&
+          nextForm.current_stage !== 'Not Started' &&
+          nextForm.current_stage !== 'Looking for a Referral')
     );
     setShowExtended(hasExtendedData);
   };
@@ -298,12 +324,24 @@ export function JobSheet({
 
     setForm((prev) => {
       const next = { ...prev, [key]: value };
-      if (
-        key === 'status' &&
-        (value === 'Applied' || value === 'In Progress') &&
-        !prev.application_date
-      ) {
-        next.application_date = dayjs().format('YYYY-MM-DD');
+      if (key === 'status') {
+        if (
+          (value === 'Applied' || value === 'In Progress') &&
+          !prev.application_date
+        ) {
+          next.application_date = dayjs().format('YYYY-MM-DD');
+        }
+        if (
+          value === 'Looking for a Referral' &&
+          (!prev.current_stage || prev.current_stage === 'Not Started')
+        ) {
+          next.current_stage = 'Looking for a Referral';
+        } else if (
+          value === 'To Apply' &&
+          prev.current_stage === 'Looking for a Referral'
+        ) {
+          next.current_stage = 'Not Started';
+        }
       }
       if (key === 'company' && !isEditMode) {
         const match = companyDirectory.get(String(value).trim().toLowerCase());
@@ -335,7 +373,7 @@ export function JobSheet({
     }
   };
 
-  const handleCopyUrl = async (fieldKey, value) => {
+  const handleCopy = async (fieldKey, value) => {
     if (!value) return;
     try {
       await navigator.clipboard.writeText(value);
@@ -344,7 +382,7 @@ export function JobSheet({
     } catch {
       toast({
         title: 'Copy failed',
-        description: 'Could not copy URL to clipboard.',
+        description: 'Could not copy value to clipboard.',
         variant: 'destructive',
       });
     }
@@ -363,7 +401,6 @@ export function JobSheet({
       'reapply_eligible_date',
     ];
     let count = keys.filter((k) => Boolean(String(form[k] ?? '').trim())).length;
-    if (form.application_date) count += 1;
     if (form.current_stage && form.current_stage !== 'Not Started') count += 1;
     return count;
   }, [form]);
@@ -408,8 +445,10 @@ export function JobSheet({
       const payload = {
         ...form,
         company: form.company.trim(),
+        job_id: form.job_id.trim() || null,
         career_page_url: form.career_page_url.trim() || null,
         job_url: form.job_url.trim() || null,
+        application_deadline: form.application_deadline || null,
         interview_time:
           form.interview_time && form.interview_time.length === 5
             ? `${form.interview_time}:00`
@@ -422,14 +461,18 @@ export function JobSheet({
         await updateJob(id, payload);
         toast({
           title: 'Saved',
-          description: `Updated ${payload.company}${payload.role ? ` — ${payload.role}` : ''}.`,
+          description: `Updated ${payload.company}${
+            payload.role ? ` — ${payload.role}` : ''
+          }.`,
           variant: 'success',
         });
       } else {
         await createJob(payload);
         toast({
           title: 'Application added',
-          description: `${payload.company}${payload.role ? ` — ${payload.role}` : ''} added.`,
+          description: `${payload.company}${
+            payload.role ? ` — ${payload.role}` : ''
+          } added.`,
           variant: 'success',
         });
       }
@@ -457,7 +500,9 @@ export function JobSheet({
       await deleteJob(id);
       toast({
         title: 'Deleted',
-        description: `Removed ${activeJob.company}${activeJob.role ? ` (${activeJob.role})` : ''}.`,
+        description: `Removed ${activeJob.company}${
+          activeJob.role ? ` (${activeJob.role})` : ''
+        }.`,
       });
       onSuccess?.();
       onOpenChange(false);
@@ -473,6 +518,17 @@ export function JobSheet({
   };
 
   const companyRoles = matchedCompany?.roles || [];
+  const companyRoleThemes = useMemo(
+    () => assignRoleThemes(companyRoles),
+    [companyRoles]
+  );
+  const companyTheme = getCompanyTheme(form.company);
+  const deadlineMeta = getDeadlineMeta(form.application_deadline);
+  const allStagesForSelect = useMemo(() => {
+    const list = [...STATUS_LIST];
+    if (form.status && !list.includes(form.status)) list.push(form.status);
+    return list;
+  }, [form.status]);
 
   return (
     <>
@@ -496,28 +552,45 @@ export function JobSheet({
             if (discardConfirmOpen) e.preventDefault();
           }}
         >
-          <SheetHeader className="space-y-1.5">
+          <SheetHeader className="space-y-1.5 bg-zinc-50/60">
             <div className="flex items-start justify-between gap-3 pr-8">
-              <div className="min-w-0">
-                <SheetTitle className="truncate">
-                  {isEditMode
-                    ? activeJob.company
-                    : prefillCompany?.company
-                    ? `Add Role at ${prefillCompany.company}`
-                    : 'Add Application'}
-                </SheetTitle>
-                <SheetDescription className="truncate">
-                  {isEditMode
-                    ? activeJob.role || 'Update role details, links, or status.'
-                    : 'Track a role, company career page, and application link.'}
-                </SheetDescription>
+              <div className="flex items-center gap-3 min-w-0">
+                {form.company.trim() && (
+                  <div
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-semibold tracking-tight ${companyTheme.avatarBg} ${companyTheme.avatarText}`}
+                    aria-hidden="true"
+                  >
+                    {getCompanyInitials(form.company)}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <SheetTitle className="truncate">
+                    {isEditMode
+                      ? activeJob.company
+                      : prefillCompany?.company
+                      ? `Add Role at ${prefillCompany.company}`
+                      : 'Add Application'}
+                  </SheetTitle>
+                  <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span>
+                      {isEditMode
+                        ? activeJob.role || 'Update role details, stage, or links.'
+                        : 'Track role details, job ID, deadline, and links.'}
+                    </span>
+                    {isEditMode && activeJob.job_id && (
+                      <span className="font-mono text-[11px] rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-700">
+                        {activeJob.job_id}
+                      </span>
+                    )}
+                  </SheetDescription>
+                </div>
               </div>
               {isEditMode && (
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="shrink-0"
+                  className="shrink-0 bg-background"
                   onClick={handleStartAddRoleForCompany}
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -532,41 +605,52 @@ export function JobSheet({
             onSubmit={handleSubmit}
             className="flex flex-1 flex-col overflow-hidden"
           >
-            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+            <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
               {/* Existing Roles at this Company */}
               {companyRoles.length > 0 && (
-                <div className="rounded-lg border bg-zinc-50/80 px-3.5 py-2.5 space-y-2">
+                <div
+                  className={`rounded-xl border ${companyTheme.border} ${companyTheme.headerBg} px-3.5 py-3 space-y-2`}
+                >
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-foreground">
+                    <span className="font-semibold text-foreground">
                       {companyRoles.length}{' '}
                       {companyRoles.length === 1 ? 'role' : 'roles'} tracked at{' '}
                       {matchedCompany.company}
                     </span>
                     {!isEditMode && (
-                      <span className="text-muted-foreground">
+                      <span className="text-foreground/70">
                         Adding another role
                       </span>
                     )}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {companyRoles.map((r) => {
+                    {companyRoles.map((r, idx) => {
                       const isCurrent =
                         isEditMode && String(r.id) === String(activeJob.id);
                       const status = r.status || 'To Apply';
+                      const roleTheme = companyRoleThemes[idx];
                       return (
                         <button
                           key={r.id}
                           type="button"
                           onClick={() => handleSwitchToRole(r)}
-                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             isCurrent
-                              ? 'border-primary/40 bg-primary/10 font-medium text-primary'
-                              : 'border-border bg-background text-foreground hover:bg-zinc-100'
+                              ? `${roleTheme.pill} ring-2 ring-primary/30 font-semibold`
+                              : 'border-border bg-background text-foreground hover:bg-zinc-50'
                           }`}
                         >
-                          <span className="truncate max-w-[170px]">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full shrink-0 ${roleTheme.dot}`}
+                          />
+                          <span className="truncate max-w-[150px]">
                             {r.role || 'Role unspecified'}
                           </span>
+                          {r.job_id && (
+                            <span className="font-mono text-[10px] opacity-75">
+                              #{r.job_id}
+                            </span>
+                          )}
                           <Badge
                             variant={STATUS_BADGE_VARIANT[status] || 'neutral'}
                             className="px-1.5 py-0 text-[10px]"
@@ -580,133 +664,263 @@ export function JobSheet({
                 </div>
               )}
 
-              {/* Essential Fields */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="job-company">
-                    Company <span className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    ref={companyInputRef}
-                    id="job-company"
-                    list="company-suggestions"
-                    value={form.company}
-                    onChange={(e) => setField('company', e.target.value)}
-                    placeholder="e.g. Google, Atlassian"
-                    aria-invalid={Boolean(errors.company)}
-                  />
-                  <datalist id="company-suggestions">
-                    {companyOptions.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
-                  {errors.company && (
-                    <p className="text-xs text-destructive">{errors.company}</p>
+              {/* Section 1: Company & Role Details */}
+              <section className="space-y-4">
+                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  <h2>Role & Company</h2>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="job-company">
+                      Company <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      ref={companyInputRef}
+                      id="job-company"
+                      list="company-suggestions"
+                      value={form.company}
+                      onChange={(e) => setField('company', e.target.value)}
+                      placeholder="e.g. Google, Atlassian"
+                      aria-invalid={Boolean(errors.company)}
+                    />
+                    <datalist id="company-suggestions">
+                      {companyOptions.map((c) => (
+                        <option key={c} value={c} />
+                      ))}
+                    </datalist>
+                    {errors.company && (
+                      <p className="text-xs text-destructive">{errors.company}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="job-role">Role / Position</Label>
+                    <Input
+                      ref={roleInputRef}
+                      id="job-role"
+                      value={form.role}
+                      onChange={(e) => setField('role', e.target.value)}
+                      placeholder="e.g. Frontend Developer"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="job-id"
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <Hash className="h-3.5 w-3.5 text-muted-foreground" />
+                      Job ID / Requisition
+                    </Label>
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        id="job-id"
+                        value={form.job_id}
+                        onChange={(e) => setField('job_id', e.target.value)}
+                        placeholder="e.g. REQ-2026-104"
+                        className="font-mono text-xs sm:text-sm"
+                      />
+                      {form.job_id && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          onClick={() => handleCopy('job_id', form.job_id)}
+                          aria-label="Copy Job ID"
+                        >
+                          {copiedField === 'job_id' ? (
+                            <Check className="h-4 w-4 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="job-city">City</Label>
+                    <Input
+                      id="job-city"
+                      list="city-suggestions"
+                      value={form.city}
+                      onChange={(e) => setField('city', e.target.value)}
+                      placeholder="Bengaluru, Remote..."
+                    />
+                    <datalist id="city-suggestions">
+                      {COMMON_CITIES.map((c) => (
+                        <option key={c} value={c} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="job-type">Company Type</Label>
+                    <Select
+                      value={form.company_type || '__empty__'}
+                      onValueChange={(val) =>
+                        setField('company_type', val === '__empty__' ? '' : val)
+                      }
+                    >
+                      <SelectTrigger id="job-type">
+                        <SelectValue placeholder="Select type" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__empty__">Unspecified</SelectItem>
+                        {COMPANY_TYPES.map((t) => (
+                          <SelectItem key={t} value={t}>
+                            {t}
+                          </SelectItem>
+                        ))}
+                        {form.company_type &&
+                          !COMPANY_TYPES.includes(form.company_type) && (
+                            <SelectItem value={form.company_type}>
+                              {form.company_type}
+                            </SelectItem>
+                          )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </section>
+
+              {/* Section 2: Stage, Priority & Timeline */}
+              <section className="space-y-4 rounded-xl border bg-zinc-50/50 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <Calendar className="h-3.5 w-3.5 text-primary" />
+                    <h2>Stage & Deadlines</h2>
+                  </div>
+                  {deadlineMeta && (
+                    <Badge variant={deadlineMeta.variant}>
+                      {deadlineMeta.label}
+                    </Badge>
                   )}
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="job-role">Role / Position</Label>
-                  <Input
-                    ref={roleInputRef}
-                    id="job-role"
-                    value={form.role}
-                    onChange={(e) => setField('role', e.target.value)}
-                    placeholder="e.g. Frontend Developer, Fullstack Developer"
-                  />
+                {/* Visual Stage Selector */}
+                <div className="space-y-2">
+                  <Label id="job-stage-group-label">Pipeline Stage</Label>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="job-stage-group-label"
+                    className="flex flex-wrap gap-1.5"
+                  >
+                    {allStagesForSelect.map((stage) => {
+                      const selected = form.status === stage;
+                      const dotColor = STATUS_HEX_COLORS[stage] || '#71717a';
+                      return (
+                        <button
+                          key={stage}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setField('status', stage)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            selected
+                              ? 'border-primary/50 bg-background text-foreground shadow-sm ring-2 ring-primary/15'
+                              : 'border-border/80 bg-background/70 text-muted-foreground hover:bg-background hover:text-foreground'
+                          }`}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{ backgroundColor: dotColor }}
+                          />
+                          <span>{stage}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {form.status === 'Looking for a Referral' && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-purple-200 bg-purple-50/70 px-3 py-2 text-xs text-purple-900">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 shrink-0 text-purple-700" />
+                        Track who you reached out to and follow-up dates below.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowExtended(true);
+                          setTimeout(
+                            () => recruiterInputRef.current?.focus(),
+                            50
+                          );
+                        }}
+                        className="shrink-0 font-semibold text-purple-800 underline-offset-2 hover:underline"
+                      >
+                        Add contact
+                      </button>
+                    </div>
+                  )}
                 </div>
 
+                {/* Priority Segmented Control */}
                 <div className="space-y-1.5">
-                  <Label htmlFor="job-status">Status</Label>
-                  <Select
-                    value={form.status}
-                    onValueChange={(val) => setField('status', val)}
+                  <Label id="job-priority-label">Priority</Label>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="job-priority-label"
+                    className="grid grid-cols-3 gap-1.5 rounded-lg border bg-zinc-100/80 p-1"
                   >
-                    <SelectTrigger id="job-status">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {STATUS_LIST.map((s) => (
-                        <SelectItem key={s} value={s}>
-                          {s}
-                        </SelectItem>
-                      ))}
-                      {form.status && !STATUS_LIST.includes(form.status) && (
-                        <SelectItem value={form.status}>{form.status}</SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="job-priority">Priority</Label>
-                  <Select
-                    value={form.priority}
-                    onValueChange={(val) => setField('priority', val)}
-                  >
-                    <SelectTrigger id="job-priority">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PRIORITY_LIST.map((p) => (
-                        <SelectItem key={p} value={p}>
+                    {PRIORITY_LIST.map((p) => {
+                      const active = form.priority === p;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setField('priority', p)}
+                          className={`rounded-md py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            active
+                              ? PRIORITY_BUTTON_STYLES[p]
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
                           {p}
-                        </SelectItem>
-                      ))}
-                      {form.priority && !PRIORITY_LIST.includes(form.priority) && (
-                        <SelectItem value={form.priority}>{form.priority}</SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="job-city">City</Label>
-                  <Input
-                    id="job-city"
-                    list="city-suggestions"
-                    value={form.city}
-                    onChange={(e) => setField('city', e.target.value)}
-                    placeholder="Bengaluru, Remote..."
-                  />
-                  <datalist id="city-suggestions">
-                    {COMMON_CITIES.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
-                </div>
+                {/* Dates Row: Last Date of Application + Date Applied */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="job-deadline">
+                      Last Date of Application
+                    </Label>
+                    <Input
+                      id="job-deadline"
+                      type="date"
+                      value={form.application_deadline}
+                      onChange={(e) =>
+                        setField('application_deadline', e.target.value)
+                      }
+                      className="bg-background tabular-nums"
+                    />
+                  </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="job-type">Company Type</Label>
-                  <Select
-                    value={form.company_type || '__empty__'}
-                    onValueChange={(val) =>
-                      setField('company_type', val === '__empty__' ? '' : val)
-                    }
-                  >
-                    <SelectTrigger id="job-type">
-                      <SelectValue placeholder="Select type" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__empty__">Unspecified</SelectItem>
-                      {COMPANY_TYPES.map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {t}
-                        </SelectItem>
-                      ))}
-                      {form.company_type &&
-                        !COMPANY_TYPES.includes(form.company_type) && (
-                          <SelectItem value={form.company_type}>
-                            {form.company_type}
-                          </SelectItem>
-                        )}
-                    </SelectContent>
-                  </Select>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="job-applied">Date Applied</Label>
+                    <Input
+                      id="job-applied"
+                      type="date"
+                      value={form.application_date}
+                      onChange={(e) =>
+                        setField('application_date', e.target.value)
+                      }
+                      className="bg-background tabular-nums"
+                    />
+                  </div>
                 </div>
-              </div>
+              </section>
 
-              {/* Links Section: Career Page + Role Application Link */}
-              <div className="space-y-4 rounded-lg border bg-zinc-50/50 p-3.5">
+              {/* Section 3: Links (Career Page + Role Application Link) */}
+              <section className="space-y-4 rounded-xl border bg-zinc-50/50 p-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <Label
@@ -717,7 +931,7 @@ export function JobSheet({
                       Company Career Page Link
                     </Label>
                     <span className="text-[11px] text-muted-foreground">
-                      Shared across roles at this company
+                      Shared across company roles
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -740,7 +954,7 @@ export function JobSheet({
                           variant="outline"
                           size="icon"
                           onClick={() =>
-                            handleCopyUrl('career', form.career_page_url)
+                            handleCopy('career', form.career_page_url)
                           }
                           aria-label="Copy career page URL"
                         >
@@ -807,7 +1021,7 @@ export function JobSheet({
                           type="button"
                           variant="outline"
                           size="icon"
-                          onClick={() => handleCopyUrl('job', form.job_url)}
+                          onClick={() => handleCopy('job', form.job_url)}
                           aria-label="Copy application link"
                         >
                           {copiedField === 'job' ? (
@@ -840,8 +1054,9 @@ export function JobSheet({
                     <p className="text-xs text-destructive">{errors.job_url}</p>
                   )}
                 </div>
-              </div>
+              </section>
 
+              {/* Notes */}
               <div className="space-y-1.5">
                 <Label htmlFor="job-notes">Notes</Label>
                 <Textarea
@@ -849,7 +1064,7 @@ export function JobSheet({
                   rows={3}
                   value={form.notes}
                   onChange={(e) => setField('notes', e.target.value)}
-                  placeholder="Resume version, key requirements, interview prep..."
+                  placeholder="Resume version, referral outreach notes, key requirements..."
                 />
               </div>
 
@@ -862,7 +1077,7 @@ export function JobSheet({
                   className="flex w-full items-center justify-between rounded-md py-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="inline-flex items-center gap-2">
-                    <span>Stage, Dates, Interviews & Contacts</span>
+                    <span>Interviews, Follow-ups & Contacts</span>
                     {extendedFilledCount > 0 && (
                       <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-700 tabular-nums">
                         {extendedFilledCount} filled
@@ -879,7 +1094,7 @@ export function JobSheet({
                 {showExtended && (
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor="job-stage">Current Stage</Label>
+                      <Label htmlFor="job-stage">Detailed Round / Stage</Label>
                       <Select
                         value={form.current_stage || 'Not Started'}
                         onValueChange={(val) => setField('current_stage', val)}
@@ -904,13 +1119,38 @@ export function JobSheet({
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="job-applied">Date Applied</Label>
+                      <Label htmlFor="job-recruiter">
+                        Referral / Recruiter Contact
+                      </Label>
                       <Input
-                        id="job-applied"
-                        type="date"
-                        value={form.application_date}
+                        ref={recruiterInputRef}
+                        id="job-recruiter"
+                        value={form.contact_person}
                         onChange={(e) =>
-                          setField('application_date', e.target.value)
+                          setField('contact_person', e.target.value)
+                        }
+                        placeholder="Name, email, or LinkedIn"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="job-source">Source / Referral</Label>
+                      <Input
+                        id="job-source"
+                        value={form.source}
+                        onChange={(e) => setField('source', e.target.value)}
+                        placeholder="Employee referral, LinkedIn..."
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="job-next-followup">Next Follow-up</Label>
+                      <Input
+                        id="job-next-followup"
+                        type="date"
+                        value={form.follow_up_date}
+                        onChange={(e) =>
+                          setField('follow_up_date', e.target.value)
                         }
                       />
                     </div>
@@ -923,18 +1163,6 @@ export function JobSheet({
                         value={form.last_follow_up}
                         onChange={(e) =>
                           setField('last_follow_up', e.target.value)
-                        }
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="job-next-followup">Next Follow-up</Label>
-                      <Input
-                        id="job-next-followup"
-                        type="date"
-                        value={form.follow_up_date}
-                        onChange={(e) =>
-                          setField('follow_up_date', e.target.value)
                         }
                       />
                     </div>
@@ -978,28 +1206,6 @@ export function JobSheet({
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label htmlFor="job-recruiter">Recruiter / Contact</Label>
-                      <Input
-                        id="job-recruiter"
-                        value={form.contact_person}
-                        onChange={(e) =>
-                          setField('contact_person', e.target.value)
-                        }
-                        placeholder="Name, email, or LinkedIn"
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="job-source">Source / Referral</Label>
-                      <Input
-                        id="job-source"
-                        value={form.source}
-                        onChange={(e) => setField('source', e.target.value)}
-                        placeholder="LinkedIn, Referral..."
-                      />
-                    </div>
-
-                    <div className="space-y-1.5">
                       <Label htmlFor="job-outcome">Outcome / Offer</Label>
                       <Input
                         id="job-outcome"
@@ -1009,7 +1215,7 @@ export function JobSheet({
                       />
                     </div>
 
-                    <div className="space-y-1.5 sm:col-span-2">
+                    <div className="space-y-1.5">
                       <Label htmlFor="job-reapply">Reapply Eligible Date</Label>
                       <Input
                         id="job-reapply"

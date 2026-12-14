@@ -10,6 +10,7 @@ const api = axios.create({
 
 export const STATUS_LIST = [
   'To Apply',
+  'Looking for a Referral',
   'Applied',
   'In Progress',
   'Offer',
@@ -19,6 +20,7 @@ export const STATUS_LIST = [
 
 export const STATUS_BADGE_VARIANT = {
   'To Apply': 'neutral',
+  'Looking for a Referral': 'referral',
   Applied: 'info',
   'In Progress': 'warning',
   Offer: 'success',
@@ -28,6 +30,7 @@ export const STATUS_BADGE_VARIANT = {
 
 export const STATUS_HEX_COLORS = {
   'To Apply': '#71717a',
+  'Looking for a Referral': '#7c3aed',
   Applied: '#2563eb',
   'In Progress': '#d97706',
   Offer: '#059669',
@@ -227,6 +230,7 @@ export const COMPANY_TYPES = [
 
 export const STAGES_LIST = [
   'Not Started',
+  'Looking for a Referral',
   'Application Submitted',
   'Recruiter Screen',
   'Online Assessment',
@@ -279,6 +283,39 @@ export const formatDisplayDate = (val) => {
     month: 'short',
     year: 'numeric',
   });
+};
+
+/**
+ * Compute countdown metadata for an application deadline (YYYY-MM-DD).
+ */
+export const getDeadlineMeta = (val) => {
+  if (!val) return null;
+  const parsed = dayjs(val).startOf('day');
+  if (!parsed.isValid()) return null;
+  const today = dayjs().startOf('day');
+  const daysDiff = parsed.diff(today, 'day');
+
+  if (daysDiff < 0) {
+    return {
+      daysDiff,
+      label: `Closed ${Math.abs(daysDiff)}d ago`,
+      variant: 'destructive',
+    };
+  }
+  if (daysDiff === 0) {
+    return { daysDiff, label: 'Closes today', variant: 'destructive' };
+  }
+  if (daysDiff <= 3) {
+    return { daysDiff, label: `${daysDiff}d left`, variant: 'warning' };
+  }
+  if (daysDiff <= 7) {
+    return { daysDiff, label: `${daysDiff}d left`, variant: 'info' };
+  }
+  return {
+    daysDiff,
+    label: formatDisplayDate(val),
+    variant: 'neutral',
+  };
 };
 
 /**
@@ -343,9 +380,11 @@ const mapBackendToFrontend = (job) => {
     ...job,
     status: job.application_status ?? job.status ?? 'To Apply',
     role: job.role_title ?? job.role ?? '',
+    job_id: job.job_id ?? '',
     career_page_url: job.career_page_url ?? '',
     job_url: job.job_posting_url ?? job.job_url ?? '',
     source: job.source_referral ?? job.source ?? '',
+    application_deadline: job.application_deadline ?? null,
     application_date: job.date_applied ?? job.application_date ?? null,
     follow_up_date: job.next_followup ?? job.follow_up_date ?? null,
     last_follow_up: job.last_followup ?? job.last_follow_up ?? null,
@@ -389,9 +428,11 @@ const mapFrontendToBackend = (data) => {
     'city',
     'company_type',
     'role_title',
+    'job_id',
     'career_page_url',
     'job_posting_url',
     'source_referral',
+    'application_deadline',
     'date_applied',
     'last_followup',
     'next_followup',
@@ -495,6 +536,7 @@ export const getStats = async () => {
       offers: countByStatus['Offer'] || 0,
       rejected: countByStatus['Rejected'] || 0,
       toApply: countByStatus['To Apply'] || 0,
+      lookingForReferral: countByStatus['Looking for a Referral'] || 0,
       withdrawn: countByStatus['Withdrawn'] || 0,
       statusDistribution,
       jobsByCity,
@@ -512,6 +554,7 @@ export const calculateStatsFromJobs = (jobs = []) => {
   let offers = 0;
   let rejected = 0;
   let toApply = 0;
+  let lookingForReferral = 0;
   let withdrawn = 0;
   const cityMap = {};
   const statusMap = {};
@@ -536,6 +579,7 @@ export const calculateStatsFromJobs = (jobs = []) => {
     else if (s === 'offer') offers++;
     else if (s === 'rejected') rejected++;
     else if (s === 'to apply') toApply++;
+    else if (s === 'looking for a referral') lookingForReferral++;
     else if (s === 'withdrawn') withdrawn++;
   });
 
@@ -571,6 +615,7 @@ export const calculateStatsFromJobs = (jobs = []) => {
     offers,
     rejected,
     toApply,
+    lookingForReferral,
     withdrawn,
     statusDistribution,
     jobsByCity,
@@ -585,10 +630,22 @@ export const computeActionRadar = (jobs = []) => {
   const today = dayjs().startOf('day');
   const upcomingInterviews = [];
   const followUpsDue = [];
+  const deadlinesApproaching = [];
   const staleApplications = [];
 
   jobs.forEach((job) => {
     const isClosed = ['Rejected', 'Withdrawn', 'Offer'].includes(job.status);
+
+    if (
+      job.application_deadline &&
+      ['To Apply', 'Looking for a Referral'].includes(job.status)
+    ) {
+      const dDate = dayjs(job.application_deadline).startOf('day');
+      const daysDiff = dDate.diff(today, 'day');
+      if (daysDiff <= 7 && daysDiff >= -3) {
+        deadlinesApproaching.push({ ...job, daysDiff });
+      }
+    }
 
     if (job.interview_date && !isClosed) {
       const iDate = dayjs(job.interview_date).startOf('day');
@@ -621,11 +678,13 @@ export const computeActionRadar = (jobs = []) => {
 
   upcomingInterviews.sort((a, b) => a.daysUntil - b.daysUntil);
   followUpsDue.sort((a, b) => a.daysDiff - b.daysDiff);
+  deadlinesApproaching.sort((a, b) => a.daysDiff - b.daysDiff);
   staleApplications.sort((a, b) => b.ageDays - a.ageDays);
 
   return {
     upcomingInterviews,
     followUpsDue,
+    deadlinesApproaching,
     staleApplications,
   };
 };

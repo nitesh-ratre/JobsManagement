@@ -25,6 +25,7 @@ import {
   getCompanyInitials,
   assignRoleThemes,
   formatDisplayDate,
+  getDeadlineMeta,
   safeExternalUrl,
   STATUS_BADGE_VARIANT,
   STATUS_HEX_COLORS,
@@ -54,6 +55,7 @@ const Dashboard = ({ refreshKey = 0 }) => {
     offers: 0,
     rejected: 0,
     toApply: 0,
+    lookingForReferral: 0,
     withdrawn: 0,
     statusDistribution: [],
     jobsByCity: [],
@@ -118,7 +120,11 @@ const Dashboard = ({ refreshKey = 0 }) => {
             g.company.toLowerCase().includes(q) ||
             (g.city && g.city.toLowerCase().includes(q)) ||
             (g.company_type && g.company_type.toLowerCase().includes(q)) ||
-            g.roles.some((r) => r.role && r.role.toLowerCase().includes(q))
+            g.roles.some(
+              (r) =>
+                (r.role && r.role.toLowerCase().includes(q)) ||
+                (r.job_id && r.job_id.toLowerCase().includes(q))
+            )
         );
     return q ? list.slice(0, 12) : list.slice(0, 8);
   }, [companyGroups, companyQuery]);
@@ -138,7 +144,9 @@ const Dashboard = ({ refreshKey = 0 }) => {
   const targetQueue = useMemo(() => {
     const rank = { High: 3, Medium: 2, Low: 1 };
     return jobs
-      .filter((j) => j.status === 'To Apply')
+      .filter(
+        (j) => j.status === 'To Apply' || j.status === 'Looking for a Referral'
+      )
       .sort((a, b) => (rank[b.priority] || 0) - (rank[a.priority] || 0))
       .slice(0, 6);
   }, [jobs]);
@@ -197,6 +205,7 @@ const Dashboard = ({ refreshKey = 0 }) => {
   const hasRadarItems =
     radar.upcomingInterviews.length > 0 ||
     radar.followUpsDue.length > 0 ||
+    radar.deadlinesApproaching.length > 0 ||
     radar.staleApplications.length > 0;
 
   return (
@@ -258,6 +267,10 @@ const Dashboard = ({ refreshKey = 0 }) => {
           {
             label: 'To Apply',
             value: stats.toApply,
+            sub:
+              stats.lookingForReferral > 0
+                ? `+${stats.lookingForReferral} referral`
+                : undefined,
             tone: 'text-zinc-700',
             to: '/applications?status=To+Apply',
           },
@@ -393,6 +406,29 @@ const Dashboard = ({ refreshKey = 0 }) => {
                     onOpen={() => openJob(job)}
                   />
                 ))}
+
+                {radar.deadlinesApproaching.slice(0, 3).map((job) => {
+                  const dl = getDeadlineMeta(job.application_deadline);
+                  return (
+                    <RadarRow
+                      key={`dl-${job.id}`}
+                      job={job}
+                      badge={
+                        <Badge variant={dl?.variant || 'warning'}>
+                          <CalendarClock className="h-3 w-3" />
+                          {dl?.label || 'Deadline'}
+                        </Badge>
+                      }
+                      subtitle={
+                        [job.role, job.job_id ? `#${job.job_id}` : null]
+                          .filter(Boolean)
+                          .join(' · ') || 'Application deadline'
+                      }
+                      trailing={formatDisplayDate(job.application_deadline)}
+                      onOpen={() => openJob(job)}
+                    />
+                  );
+                })}
 
                 {radar.staleApplications.slice(0, 2).map((job) => (
                   <RadarRow
@@ -707,6 +743,11 @@ const Dashboard = ({ refreshKey = 0 }) => {
                             <span className="font-semibold">
                               {roleJob.role || 'Role unspecified'}
                             </span>
+                            {roleJob.job_id && (
+                              <span className="font-mono text-[10px] opacity-75">
+                                #{roleJob.job_id}
+                              </span>
+                            )}
                             <Badge
                               variant={STATUS_BADGE_VARIANT[status] || 'neutral'}
                               className="px-1.5 py-0 text-[10px]"

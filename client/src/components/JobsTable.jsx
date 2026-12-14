@@ -32,6 +32,7 @@ import {
   getRoleTheme,
   assignRoleThemes,
   formatDisplayDate,
+  getDeadlineMeta,
   safeExternalUrl,
   STATUS_LIST,
   STATUS_BADGE_VARIANT,
@@ -296,6 +297,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
         !query ||
         (job.company && job.company.toLowerCase().includes(query)) ||
         (job.role && job.role.toLowerCase().includes(query)) ||
+        (job.job_id && job.job_id.toLowerCase().includes(query)) ||
         (job.city && job.city.toLowerCase().includes(query)) ||
         (job.company_type && job.company_type.toLowerCase().includes(query)) ||
         (job.current_stage && job.current_stage.toLowerCase().includes(query)) ||
@@ -395,11 +397,13 @@ const JobsTable = ({ refreshKey = 0 }) => {
     const headers = [
       'Company',
       'Role',
+      'Job ID',
       'City',
       'Company Type',
       'Status',
       'Priority',
       'Current Stage',
+      'Last Date of Application',
       'Date Applied',
       'Next Follow-up',
       'Career Page URL',
@@ -421,11 +425,13 @@ const JobsTable = ({ refreshKey = 0 }) => {
         [
           esc(j.company),
           esc(j.role),
+          esc(j.job_id),
           esc(j.city),
           esc(j.company_type),
           esc(j.status),
           esc(j.priority),
           esc(j.current_stage),
+          esc(j.application_deadline),
           esc(j.application_date),
           esc(j.follow_up_date),
           esc(j.career_page_url),
@@ -825,6 +831,11 @@ const JobsTable = ({ refreshKey = 0 }) => {
                         const priority = job.priority || 'Medium';
                         const jobUrl = safeExternalUrl(job.job_url);
                         const roleTheme = roleThemes[roleIdx];
+                        const deadlineMeta =
+                          job.application_deadline &&
+                          ['To Apply', 'Looking for a Referral'].includes(status)
+                            ? getDeadlineMeta(job.application_deadline)
+                            : null;
 
                         return (
                           <div
@@ -847,6 +858,11 @@ const JobsTable = ({ refreshKey = 0 }) => {
                                     {job.role || 'Role unspecified'}
                                   </span>
                                 </span>
+                                {job.job_id && (
+                                  <span className="rounded border border-border/80 bg-background/80 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                    #{job.job_id}
+                                  </span>
+                                )}
                                 {job.city && job.city !== group.city && (
                                   <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                                     <MapPin className="h-3 w-3" />
@@ -870,6 +886,17 @@ const JobsTable = ({ refreshKey = 0 }) => {
                                       formatDisplayDate(job.created_at) || '—'
                                     }`}
                               </span>
+                              {deadlineMeta && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <Badge
+                                    variant={deadlineMeta.variant}
+                                    className="px-1.5 py-0 text-[10px]"
+                                  >
+                                    Apply by {formatDisplayDate(job.application_deadline)} ({deadlineMeta.label})
+                                  </Badge>
+                                </>
+                              )}
                               {job.follow_up_date && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -966,7 +993,7 @@ const JobsTable = ({ refreshKey = 0 }) => {
                               {job.company}
                             </span>
                           </div>
-                          <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
                               className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${roleTheme.pill}`}
                             >
@@ -975,6 +1002,11 @@ const JobsTable = ({ refreshKey = 0 }) => {
                               />
                               {job.role || 'Role unspecified'}
                             </span>
+                            {job.job_id && (
+                              <span className="rounded border bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                #{job.job_id}
+                              </span>
+                            )}
                           </div>
                         </button>
                         <RowActionsMenu
@@ -1155,18 +1187,23 @@ const JobsTable = ({ refreshKey = 0 }) => {
                             </div>
                           </td>
 
-                          <td className="px-3 py-3 align-top max-w-[260px]">
-                            <div>
+                          <td className="px-3 py-3 align-top max-w-[280px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span
                                 className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${roleTheme.pill}`}
                               >
                                 <span
                                   className={`h-1.5 w-1.5 rounded-full shrink-0 ${roleTheme.dot}`}
                                 />
-                                <span className="truncate max-w-[210px]">
+                                <span className="truncate max-w-[200px]">
                                   {job.role || 'Role unspecified'}
                                 </span>
                               </span>
+                              {job.job_id && (
+                                <span className="rounded border bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                  #{job.job_id}
+                                </span>
+                              )}
                             </div>
                             {job.city && (
                               <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground truncate">
@@ -1209,6 +1246,11 @@ const JobsTable = ({ refreshKey = 0 }) => {
                                     formatDisplayDate(job.created_at) || '—'
                                   }`}
                             </div>
+                            {job.application_deadline && (
+                              <div className="mt-0.5 text-[11px] text-amber-700 tabular-nums">
+                                Due {formatDisplayDate(job.application_deadline)}
+                              </div>
+                            )}
                           </td>
 
                           <td

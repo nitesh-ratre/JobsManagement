@@ -11,6 +11,7 @@ const badgeVariants = cva(
         secondary: 'border-transparent bg-secondary text-secondary-foreground',
         destructive: 'border-red-200 bg-red-50 text-red-700',
         high: 'border-orange-200 bg-orange-50 text-orange-800',
+        referral: 'border-purple-200 bg-purple-50 text-purple-800',
         outline: 'text-foreground border-border bg-background',
         success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
         warning: 'border-amber-200 bg-amber-50 text-amber-800',
