@@ -23,6 +23,7 @@ CREATE TABLE jobs (
   interview_round VARCHAR(100),
   outcome VARCHAR(100),
   reapply_eligible_date DATE,
+  key_requirements JSONB DEFAULT '[]'::jsonb,
   notes TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()

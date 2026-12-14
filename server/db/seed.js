@@ -56,12 +56,17 @@ async function seed() {
         interview_round,
         outcome,
         reapply_eligible_date,
+        key_requirements,
         notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
     `;
 
     let inserted = 0;
     for (const item of jobsData) {
+      const rawReqs = item['Key Requirements'] || item.key_requirements;
+      const reqs = Array.isArray(rawReqs)
+        ? rawReqs.map((r) => String(r).trim()).filter(Boolean)
+        : [];
       const values = [
         item['Company'] || item.company,
         item['City'] || item.city || null,
@@ -84,6 +89,7 @@ async function seed() {
         item['Interview Round'] || item.interview_round || null,
         item['Outcome'] || item.outcome || null,
         item['Reapply Eligible Date'] || item.reapply_eligible_date || null,
+        JSON.stringify(reqs),
         item['Notes'] || item.notes || null,
       ];
 

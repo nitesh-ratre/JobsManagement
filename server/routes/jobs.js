@@ -4,6 +4,32 @@ import pool from '../db/pool.js';
 const router = Router();
 
 /**
+ * Normalize key_requirements into a clean array of non-empty strings.
+ */
+const normalizeKeyRequirements = (raw) => {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item ?? '').trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => String(item ?? '').trim()).filter(Boolean);
+      }
+    } catch {
+      return trimmed
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^[\s•\-*]+/, '').trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+};
+
+/**
  * GET /api/jobs/stats
  * Get dashboard statistics (counts by status, city, company type, priority, and recently applied jobs)
  * NOTE: Defined before /:id route so 'stats' is not matched as an ID.
@@ -153,6 +179,7 @@ router.get('/', async (req, res, next) => {
         job_id ILIKE ${p} OR
         city ILIKE ${p} OR
         notes ILIKE ${p} OR
+        key_requirements::text ILIKE ${p} OR
         source_referral ILIKE ${p} OR
         recruiter_contact ILIKE ${p}
       )`;
@@ -230,6 +257,7 @@ router.post('/', async (req, res, next) => {
       interview_round = null,
       outcome = null,
       reapply_eligible_date = null,
+      key_requirements = [],
       notes = null,
       sync_career_page = true
     } = req.body;
@@ -261,8 +289,9 @@ router.post('/', async (req, res, next) => {
         interview_round,
         outcome,
         reapply_eligible_date,
+        key_requirements,
         notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22::jsonb, $23)
       RETURNING *
     `;
 
@@ -271,6 +300,9 @@ router.post('/', async (req, res, next) => {
       resolvedStatus === 'Applied' && !date_applied
         ? new Date().toISOString().slice(0, 10)
         : date_applied;
+    const resolvedRequirements = JSON.stringify(
+      normalizeKeyRequirements(key_requirements)
+    );
 
     const values = [
       company.trim(),
@@ -294,6 +326,7 @@ router.post('/', async (req, res, next) => {
       interview_round,
       outcome,
       reapply_eligible_date,
+      resolvedRequirements,
       notes
     ];
 
@@ -351,6 +384,7 @@ router.put('/:id', async (req, res, next) => {
       interview_round = existing.interview_round,
       outcome = existing.outcome,
       reapply_eligible_date = existing.reapply_eligible_date,
+      key_requirements = existing.key_requirements,
       notes = existing.notes,
       sync_career_page = true
     } = req.body;
@@ -382,9 +416,10 @@ router.put('/:id', async (req, res, next) => {
         interview_round = $19,
         outcome = $20,
         reapply_eligible_date = $21,
-        notes = $22,
+        key_requirements = $22::jsonb,
+        notes = $23,
         updated_at = NOW()
-      WHERE id = $23
+      WHERE id = $24
       RETURNING *
     `;
 
@@ -394,6 +429,9 @@ router.put('/:id', async (req, res, next) => {
       !date_applied
         ? new Date().toISOString().slice(0, 10)
         : date_applied;
+    const resolvedRequirements = JSON.stringify(
+      normalizeKeyRequirements(key_requirements)
+    );
 
     const values = [
       company.trim(),
@@ -417,6 +455,7 @@ router.put('/:id', async (req, res, next) => {
       interview_round,
       outcome,
       reapply_eligible_date,
+      resolvedRequirements,
       notes,
       id
     ];
